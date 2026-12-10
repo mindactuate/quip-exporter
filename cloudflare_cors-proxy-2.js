@@ -9,8 +9,14 @@ const corsHeaders = {
   "Access-Control-Allow-Origin": "https://mindactuate.github.io",
   "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  "Access-Control-Allow-Credentials": true, // Required for cookies, authorization headers with HTTPS
+  "Access-Control-Allow-Credentials": "true", // Required for cookies, authorization headers with HTTPS
 };
+
+// Only requests to the Quip API may be proxied. Without this check the worker
+// is an open proxy: anyone can send arbitrary URLs (the Origin header is
+// trivially spoofed outside of browsers) and forward Authorization headers to them.
+const ALLOWED_API_ORIGIN = "https://platform.quip.com";
+const ALLOWED_API_PATH_PREFIX = "/1/";
 
 async function handleRequest(event) {
   let request = event.request;
@@ -21,10 +27,25 @@ async function handleRequest(event) {
     return handleError("No param apiurl",400);
   }
 
+  let target;
+  try {
+    target = new URL(apiurl);
+  } catch (e) {
+    return handleError("Invalid param apiurl",400);
+  }
+  if (
+    target.origin !== ALLOWED_API_ORIGIN ||
+    !target.pathname.startsWith(ALLOWED_API_PATH_PREFIX) ||
+    target.username ||
+    target.password
+  ) {
+    return handleError("apiurl not allowed",403);
+  }
+
   // Rewrite request to point to API url. This also makes the request mutable
   // so we can add the correct Origin header to make the API server think
   // that this request isn't cross-site.
-  request = new Request(apiurl, request);
+  request = new Request(target.toString(), request);
   // request.headers.set("Origin", new URL(apiurl).origin);
 
   let response = await fetch(request);
