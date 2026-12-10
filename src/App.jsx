@@ -6,7 +6,7 @@ import logo from "./assets/Logo_Quip-Exporter.png";
 import donateIcon from "./assets/icon_donate.png";
 import { saveAs } from "file-saver";
 
-let exporter = require("./exporter/exporter");
+import * as exporter from "./exporter/exporter";
 
 // https://quip.com/api/personal-token
 
@@ -24,7 +24,7 @@ class App extends React.Component {
   }
 
   donateAndContinue() {
-    window.open("https://paypal.me/mindactuate", "_blank");
+    window.open("https://paypal.me/mindactuate", "_blank", "noopener,noreferrer");
     globalStore.donated = true;
     globalStore.exportPaused = false;
   }
@@ -101,11 +101,13 @@ class App extends React.Component {
                     <p>
                       My name is Daniel Gruner, I am a software engineer from Germany.
                       Find me at Github under{" "}
-                      <a href="https://github.com/mindactuate" target="blank">
+                      <a href="https://github.com/mindactuate" target="_blank"
+                rel="noopener noreferrer">
                         github.com/mindactuate
                       </a>{" "}
                       or at dev.to under{" "}
-                      <a href="https://dev.to/mindactuate" target="blank">
+                      <a href="https://dev.to/mindactuate" target="_blank"
+                rel="noopener noreferrer">
                         dev.to/mindactuate
                       </a>
                       .
@@ -117,7 +119,8 @@ class App extends React.Component {
                       You can find the code repository of this app{" "}
                       <a
                         href="https://github.com/mindactuate/quip-exporter"
-                        target="blank"
+                        target="_blank"
+                rel="noopener noreferrer"
                       >
                         here
                       </a>
@@ -132,7 +135,8 @@ class App extends React.Component {
               You can find the impressum and gdpr privacy in German under{" "}
               <a
                 href="https://mindactuate.github.io/impressum-datenschutz/"
-                target="blank"
+                target="_blank"
+                rel="noopener noreferrer"
               >
                 mindactuate.github.io/impressum-datenschutz/
               </a>
@@ -146,7 +150,8 @@ class App extends React.Component {
                   <td valign="top">
                     <a
                       href="https://paypal.me/mindactuate"
-                      target="blank"
+                      target="_blank"
+                rel="noopener noreferrer"
                     >
                       <img
                         src={donateIcon}
@@ -161,7 +166,8 @@ class App extends React.Component {
                       little. :) You can{" "}
                       <a
                         href="https://paypal.me/mindactuate"
-                        target="blank"
+                        target="_blank"
+                rel="noopener noreferrer"
                       >
                         paypal me
                       </a>
@@ -174,7 +180,8 @@ class App extends React.Component {
             <h2>Access token</h2>
             <p>
               Please get your Quip access token from{" "}
-              <a href="https://quip.com/dev/token" target="blank">
+              <a href="https://quip.com/dev/token" target="_blank"
+                rel="noopener noreferrer">
                 quip.com/dev/token
               </a>{" "}
               and paste it into the form input.
@@ -185,7 +192,8 @@ class App extends React.Component {
                 browser and is not transmitted anywhere else but{" "}
                 <a
                   href="https://quip.com/dev/automation/documentation"
-                  target="blank"
+                  target="_blank"
+                rel="noopener noreferrer"
                 >
                   platform.quip.com
                 </a>{" "}
@@ -203,7 +211,7 @@ class App extends React.Component {
               <label>Quip Access token</label>
               <br />
               <input
-                type="text"
+                type="password"
                 id="accesstoken"
                 name="accesstoken"
                 style={{ width: "100%", height: "30px" }}
@@ -297,8 +305,8 @@ class App extends React.Component {
         </div>
         <h2>Log</h2>
         <div id="logarea">
-          {globalStore.log.map((val) => (
-            <pre>{val}</pre>
+          {globalStore.log.map((val, i) => (
+            <pre key={globalStore.log.length - i}>{val}</pre>
           ))}
         </div>
       </div>

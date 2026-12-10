@@ -42,10 +42,24 @@ Further I would be very happy about a Github star from you. :)
 ## Tech Stack
 
 - [Quip](https://quip.com/) the "thing" it's all about
-- [ReactJS](https://reactjs.org/) and [create-react-app](https://www.npmjs.com/package/create-react-app)
+- [ReactJS](https://react.dev/) and [Vite](https://vite.dev/)
 - [react-easy-state](https://github.com/RisingStack/react-easy-state), an amazing simple state management tool for ReactJS
 - [patiently](https://github.com/mindactuate/patiently), my own tool, which I have written especially for the Quip Exporter, but which is now used in many projects
 - [Cloudflare workers](https://workers.cloudflare.com/) for the CORS proxy (but I am in contact with Quip, perhaps I'll get a CORS trust)
 - [axios](https://github.com/axios/axios)
 - [file-saver](https://github.com/eligrey/FileSaver.js)
 - [turndown](https://github.com/domchristie/turndown)
+## Development
+
+Requires Node.js 20.19+ or 22.12+.
+
+```bash
+npm install
+npm start        # dev server
+npm test         # tests (vitest)
+npm run build    # production build into ./build
+npm run deploy   # manual publish of ./build to GitHub Pages
+```
+
+Every push to `master` is tested, built and published to GitHub Pages automatically
+by the workflow in `.github/workflows/deploy.yml`. Pull requests are only tested and built.

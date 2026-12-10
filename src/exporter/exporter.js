@@ -1,19 +1,16 @@
 import globalStore from "../globalStore";
 import axios from "axios";
-import turndown from "turndown";
-import jszip from "jszip";
+import TurndownService from "turndown";
+import JSZip from "jszip";
+import { LimitWaiter } from "patiently";
+import config from "../config";
 
 // https://quip.com/api/personal-token
 
-const patiently = require("patiently");
-// const fs = require("file-system");
-// const Path = require("path");
-const config = require("../config");
+let mdService = new TurndownService();
+let zipService = new JSZip();
 
-let mdService = new turndown();
-let zipService = new jszip();
-
-let waiter = new patiently.LimitWaiter({
+let waiter = new LimitWaiter({
   startWaitingCallback: (res) => {
     console.log(res);
     let secToWait = 0;
@@ -45,7 +42,7 @@ export let startExporting = function (quipToken) {
   if (quipToken) {
     globalStore.running = true;
     globalStore.quipToken = quipToken; // "cache" quip token
-    globalStore.addToLog(`Got access token: ${quipToken}`);
+    globalStore.addToLog(`Got access token: ${maskToken(quipToken)}`);
     globalStore.addToLog(`Start exporting`);
     getUser((user) => {
       let sharedFolderIds = user["shared_folder_ids"];
@@ -114,8 +111,8 @@ export let startExporting = function (quipToken) {
 
 let getUser = async (callback) => {
   waiter.wait(() => {
-    let url = `${config.default.quipHost}users/current`;
-    axios.default
+    let url = `${config.quipHost}users/current`;
+    axios
       .get(url, {
         headers: {
           Authorization: "Bearer " + globalStore.quipToken,
@@ -151,8 +148,8 @@ let getUser = async (callback) => {
 
 let getFolder = async (id, callback) => {
   waiter.wait(() => {
-    let url = `${config.default.quipHost}folders/${id}`;
-    axios.default
+    let url = `${config.quipHost}folders/${id}`;
+    axios
       .get(url, {
         headers: {
           Authorization: "Bearer " + globalStore.quipToken,
@@ -226,6 +223,23 @@ function waterfallOverFolder(folder, iterator, callback) {
   } else {
     callback(tree);
   }
+}
+
+// never write the full access token into the (visible) log
+function maskToken(token) {
+  if (!token || token.length <= 8) {
+    return "****";
+  }
+  return `${token.substr(0, 4)}****${token.substr(-4)}`;
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 // https://stackoverflow.com/questions/1909815/regex-to-compare-strings-with-umlaut-and-non-umlaut-variations
@@ -328,8 +342,8 @@ async function processObj(obj, report) {
 
 let getThread = async (id, callback) => {
   waiter.wait(() => {
-    let url = `${config.default.quipHost}threads/${id}`;
-    axios.default
+    let url = `${config.quipHost}threads/${id}`;
+    axios
       .get(url, {
         headers: {
           Authorization: "Bearer " + globalStore.quipToken,
@@ -410,8 +424,8 @@ function fetchImageAndWriteToFile(images, callback) {
     let imageFilePath = images[0].imageFilePath;
 
     waiter.wait(() => {
-      let url = config.default.quipHost + path;
-      axios.default
+      let url = config.quipHost + path;
+      axios
         .get(url, {
           headers: {
             Authorization: "Bearer " + globalStore.quipToken,
@@ -419,8 +433,7 @@ function fetchImageAndWriteToFile(images, callback) {
           responseType: "arraybuffer",
         })
         .then((res) => {
-          let imgString = new Buffer.from(res.data, "binary");
-          zipService.file(imageFilePath, imgString, { binary: true });
+          zipService.file(imageFilePath, res.data, { binary: true });
           globalStore.addToLog(`Image ${imageFilePath} written`);
 
           images.shift();
@@ -443,8 +456,8 @@ function fetchImageAndWriteToFile(images, callback) {
 function fetchDocxAndWriteToFile(threadId, path) {
   if (threadId) {
     waiter.wait(() => {
-      let url = `${config.default.quipHost}threads/${threadId}/export/docx`;
-      axios.default
+      let url = `${config.quipHost}threads/${threadId}/export/docx`;
+      axios
         .get(url, {
           headers: {
             Authorization: "Bearer " + globalStore.quipToken,
@@ -452,8 +465,7 @@ function fetchDocxAndWriteToFile(threadId, path) {
           responseType: "arraybuffer",
         })
         .then((res) => {
-          let fileString = new Buffer.from(res.data, "binary");
-          zipService.file(path + ".docx", fileString, { binary: true });
+          zipService.file(path + ".docx", res.data, { binary: true });
           globalStore.addToLog(`Docx ${path} written`);
         })
         .catch((err) => {
@@ -466,7 +478,7 @@ function fetchDocxAndWriteToFile(threadId, path) {
 function createHTMLAndMdFile(path, title, body) {
   let html =
     "<!doctype html><html><head><title>" +
-    title +
+    escapeHtml(title) +
     '</title><meta charset="UTF-8"></head><body>';
   html += body;
   html += "</body></html>";
