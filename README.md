@@ -58,5 +58,8 @@ npm install
 npm start        # dev server
 npm test         # tests (vitest)
 npm run build    # production build into ./build
-npm run deploy   # publish ./build to GitHub Pages
+npm run deploy   # manual publish of ./build to GitHub Pages
 ```
+
+Every push to `master` is tested, built and published to GitHub Pages automatically
+by the workflow in `.github/workflows/deploy.yml`. Pull requests are only tested and built.
