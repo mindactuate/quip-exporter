@@ -236,6 +236,11 @@ s {
   vertical-align: 1px;
 }
 
+.badge-muted {
+  background: #ebe7e3;
+  color: var(--muted);
+}
+
 /* ---------- form ---------- */
 
 #tokenform label {
@@ -288,6 +293,22 @@ s {
 
 .option:has(input:disabled) {
   cursor: default;
+}
+
+/* not supported by this browser (Firefox, Safari): clearly not selectable */
+.option-unavailable {
+  background: #f6f4f2;
+  border-style: dashed;
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.option-unavailable:hover {
+  border-color: var(--border);
+}
+
+.option-unavailable input {
+  opacity: 0.5;
 }
 
 .option input,

@@ -362,7 +362,16 @@ class App extends React.Component {
               </p>
               <h3>Where should the files go?</h3>
               <div id="exportoptions">
-                <label className="option">
+                <label
+                  className={
+                    folderSupported ? "option" : "option option-unavailable"
+                  }
+                  title={
+                    folderSupported
+                      ? undefined
+                      : "Your browser does not support this. Please use Chrome or Edge."
+                  }
+                >
                   <input
                     type="radio"
                     name="target"
@@ -373,7 +382,13 @@ class App extends React.Component {
                   />
                   <span>
                     <b>Into a folder on my computer</b>{" "}
-                    <span className="badge">recommended</span>
+                    {folderSupported ? (
+                      <span className="badge">recommended</span>
+                    ) : (
+                      <span className="badge badge-muted">
+                        Chrome &amp; Edge only
+                      </span>
+                    )}
                     <span className="optionhint">
                       {folderSupported ? (
                         <>
