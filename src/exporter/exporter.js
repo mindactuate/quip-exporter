@@ -4,6 +4,7 @@ import { NameRegistry, sanitizeName, joinPath } from "./names";
 import { rewriteBlobs, escapeHtml, extensionForContentType } from "./html";
 import { messagesToMarkdown } from "./comments";
 import { QuipApiError } from "./quipClient";
+import { estimateDurationMs } from "./progress";
 
 export const STATE_PATH = ".quip-exporter/state.json";
 export const REPORT_PATH = "_export-report.md";
@@ -14,6 +15,7 @@ const DOC_SUFFIXES = [".html", ".md", ".docx", ".xlsx", ".pdf", ".comments.md", 
 const FOLDER_BATCH = 50;
 const THREAD_BATCH = 100; // documented maximum of GET /2/threads/?ids=
 const MESSAGE_PAGE = 100; // documented maximum of GET /1/messages/{id}?count=
+const PROGRESS_INTERVAL_MS = 250;
 
 // What to download in addition to HTML/Markdown, by thread type
 const BINARY_EXPORTS = {
@@ -70,6 +72,59 @@ export class Exporter {
     this.useV1Threads = false;
     this.failures = [];
     this.stats = { exported: 0, unchanged: 0, duplicates: 0, failed: 0, files: 0 };
+    this.scan = { folders: 0, documents: 0 };
+    this.total = 0;
+    this.current = null;
+    // API calls spent on documents that were actually downloaded, for the time estimate
+    this.docCalls = 0;
+    this.docsFetched = 0;
+    this.lastProgressAt = 0;
+  }
+
+  // ---------- progress ----------
+
+  get done() {
+    return this.stats.exported + this.stats.unchanged + this.stats.failed;
+  }
+
+  /** Estimated API calls for one document: measured, or a guess before the first one. */
+  get callsPerDocument() {
+    if (this.docsFetched >= 3) {
+      return this.docCalls / this.docsFetched;
+    }
+    // html + docx/xlsx/pdf + comments + about one image
+    return this.includeComments ? 4 : 3;
+  }
+
+  progress(phase) {
+    const remaining = Math.max(0, this.total - this.done);
+    const now = this.client.now ? this.client.now() : Date.now();
+    return {
+      phase,
+      total: this.total,
+      done: this.done,
+      ...this.stats,
+      scannedFolders: this.scan.folders,
+      scannedDocuments: this.scan.documents,
+      current: this.current,
+      apiCalls: this.client.totalCalls,
+      remainingMs:
+        phase === "export"
+          ? estimateDurationMs(Math.round(remaining * this.callsPerDocument), this.client.limiter, {
+              now,
+              latencyMs: this.client.averageLatencyMs,
+            })
+          : null,
+    };
+  }
+
+  _emitProgress(phase, force = false) {
+    const t = Date.now();
+    if (!force && t - this.lastProgressAt < PROGRESS_INTERVAL_MS) {
+      return;
+    }
+    this.lastProgressAt = t;
+    this.onProgress(this.progress(phase));
   }
 
   // ---------- state (resume) ----------
@@ -238,18 +293,33 @@ export class Exporter {
     const user = await this.client.request("1/users/current");
     this.log(`Exporting the Quip account of ${user.name}`);
 
+    // Phase 1: read the folder structure, so the total is known
+    this._emitProgress("scan", true);
+    const plan = [];
     const sharedIds = Array.isArray(user.shared_folder_ids) ? user.shared_folder_ids : [];
     const groupIds = Array.isArray(user.group_folder_ids) ? user.group_folder_ids : [];
 
     const privateFolders = await this._getFolders([user.private_folder_id].filter(Boolean));
     for (const [id, folder] of privateFolders) {
-      await this._exportFolder(id, folder, "");
+      await this._scanFolder(id, folder, "", plan);
     }
-    await this._exportFolderList("Shared", sharedIds);
-    await this._exportFolderList("Group", groupIds);
+    await this._scanFolderList("Shared", sharedIds, plan);
+    await this._scanFolderList("Group", groupIds, plan);
+
+    this.total = plan.length;
+    this.log(`Found ${this.scan.folders} folders and ${this.total} documents.`);
+
+    // Phase 2: export
+    this._emitProgress("export", true);
+    for (const item of plan) {
+      await this._exportThread(item.id, item.meta, item.dir);
+      this._emitProgress("export");
+    }
+    this.current = null;
 
     await this._writeReport();
     await this._saveState();
+    this._emitProgress("done", true);
     this.log(
       `Finished: ${this.stats.exported} documents exported, ${this.stats.unchanged} unchanged, ` +
         `${this.failures.length} errors, ${this.client.totalCalls} API calls.`
@@ -257,7 +327,7 @@ export class Exporter {
     return { stats: this.stats, failures: this.failures };
   }
 
-  async _exportFolderList(title, ids) {
+  async _scanFolderList(title, ids, plan) {
     if (ids.length === 0) {
       return;
     }
@@ -265,7 +335,7 @@ export class Exporter {
     const folders = await this._getFolders(ids);
     for (const id of ids) {
       if (folders.has(id)) {
-        await this._exportFolder(id, folders.get(id), dir);
+        await this._scanFolder(id, folders.get(id), dir, plan);
       }
     }
   }
@@ -280,44 +350,53 @@ export class Exporter {
     return dir;
   }
 
-  async _exportFolder(id, folder, parentDir) {
+  /** Collects the documents of a folder and its sub folders into `plan`. */
+  async _scanFolder(id, folder, parentDir, plan) {
     if (this.visitedFolders.has(id)) {
       // the same folder can be linked from several places
       return;
     }
     this.visitedFolders.add(id);
+    this.scan.folders++;
 
     const dir = this._folderDir(id, parentDir, folder.folder.title);
-    this.log(`Exporting folder ${dir}`);
+    this.log(`Reading folder ${dir}`);
 
     const children = Array.isArray(folder.children) ? folder.children : [];
-    const threadIds = children.map((c) => c.thread_id).filter(Boolean);
+    const threadIds = [];
+    for (const c of children) {
+      if (!c.thread_id) {
+        continue;
+      }
+      if (this.seenThreads.has(c.thread_id)) {
+        this.stats.duplicates++; // already planned from another folder
+      } else {
+        this.seenThreads.add(c.thread_id);
+        threadIds.push(c.thread_id);
+      }
+    }
     const folderIds = children
       .map((c) => c.folder_id)
       .filter((fid) => fid && !this.visitedFolders.has(fid));
 
-    const meta = await this._getThreadMeta(threadIds.filter((t) => !this.seenThreads.has(t)));
+    const meta = await this._getThreadMeta(threadIds);
     for (const threadId of threadIds) {
-      await this._exportThread(threadId, meta.get(threadId), dir);
+      plan.push({ id: threadId, meta: meta.get(threadId), dir });
     }
+    this.scan.documents += threadIds.length;
+    this._emitProgress("scan");
 
     if (folderIds.length > 0) {
       const subfolders = await this._getFolders(folderIds);
       for (const fid of folderIds) {
         if (subfolders.has(fid)) {
-          await this._exportFolder(fid, subfolders.get(fid), dir);
+          await this._scanFolder(fid, subfolders.get(fid), dir, plan);
         }
       }
     }
   }
 
   async _exportThread(id, meta, dir) {
-    if (this.seenThreads.has(id)) {
-      this.stats.duplicates++;
-      return; // already exported in another folder during this run
-    }
-    this.seenThreads.add(id);
-
     const prev = this.state.threads[id];
     if (prev && prev.done && meta && prev.updated_usec === meta.updated_usec) {
       this.stats.unchanged++;
@@ -326,6 +405,18 @@ export class Exporter {
 
     await this.checkpoint();
 
+    this.current = (meta && meta.title) || null;
+    this._emitProgress("export", true);
+    const callsBefore = this.client.totalCalls;
+    try {
+      await this._exportThreadContent(id, meta, dir, prev);
+    } finally {
+      this.docCalls += this.client.totalCalls - callsBefore;
+      this.docsFetched++;
+    }
+  }
+
+  async _exportThreadContent(id, meta, dir, prev) {
     const link = `https://quip.com/${(meta && meta.secret_path) || id}`;
     let content;
     try {
@@ -343,6 +434,10 @@ export class Exporter {
       return;
     }
     const title = thread.title || "Untitled";
+    if (!this.current) {
+      this.current = title;
+      this._emitProgress("export", true);
+    }
     const type = String(thread.type || "document").toLowerCase();
     const base =
       prev && prev.dir === dir
@@ -420,7 +515,6 @@ export class Exporter {
       this.stats.failed++;
     }
     await this._saveState();
-    this.onProgress(this.stats);
   }
 
   async _writeReport() {

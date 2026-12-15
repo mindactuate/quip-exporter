@@ -8,6 +8,7 @@ import { saveAs } from "file-saver";
 
 import { startExporting } from "./exporter/controller";
 import { DirectoryWriter } from "./exporter/writers";
+import { formatDuration } from "./exporter/progress";
 
 // https://quip.com/api/personal-token
 
@@ -15,6 +16,59 @@ const folderSupported = DirectoryWriter.isSupported();
 if (folderSupported) {
   globalStore.target = "folder";
 }
+
+const ProgressBox = view(() => {
+  const p = globalStore.progress;
+  if (!p || !(globalStore.running || globalStore.exportPaused || globalStore.exportPausedByUser)) {
+    return null;
+  }
+  const paused = globalStore.exportPaused || globalStore.exportPausedByUser;
+  const waiting = !paused && globalStore.waitingUntil && globalStore.waitingUntil > Date.now();
+
+  if (p.phase === "scan") {
+    return (
+      <div id="progressbox">
+        <progress />
+        <p>
+          Reading your folders: {p.scannedFolders} folders and{" "}
+          {p.scannedDocuments.toLocaleString()} documents found so far…
+        </p>
+      </div>
+    );
+  }
+
+  const percent = p.total > 0 ? Math.floor((p.done / p.total) * 100) : 100;
+  return (
+    <div id="progressbox">
+      <progress value={p.done} max={Math.max(p.total, 1)} />
+      <p>
+        <b>
+          {p.done.toLocaleString()} of {p.total.toLocaleString()} documents ({percent}%)
+        </b>
+        {p.unchanged > 0 && <> · {p.unchanged.toLocaleString()} unchanged since the last export</>}
+        {p.failed > 0 && (
+          <span style={{ color: "red" }}> · {p.failed.toLocaleString()} with errors</span>
+        )}
+        <br />
+        {paused ? (
+          "Paused"
+        ) : (
+          <>
+            {p.remainingMs !== null && <>About {formatDuration(p.remainingMs)} left. </>}
+            {waiting ? (
+              <>
+                Waiting for Quip's rate limit until{" "}
+                {new Date(globalStore.waitingUntil).toLocaleTimeString()}.
+              </>
+            ) : (
+              p.current && <>Exporting “{p.current}”</>
+            )}
+          </>
+        )}
+      </p>
+    </div>
+  );
+});
 
 class App extends React.Component {
   async startExporting() {
@@ -345,6 +399,7 @@ class App extends React.Component {
                 )}
               </p>
             </div>
+            <ProgressBox />
             <div hidden={!globalStore.exportPausedByUser}>
               <p>
                 You paused your export.{" "}

@@ -48,10 +48,17 @@ export class QuipClient {
     this.sleep = sleep;
     this.now = now;
     this.log = log;
+    this.requestMs = 0;
+    this.requestCount = 0;
   }
 
   get totalCalls() {
     return this.limiter.totalCalls;
+  }
+
+  /** Average duration of one request (without rate limit waits). */
+  get averageLatencyMs() {
+    return this.requestCount ? this.requestMs / this.requestCount : 0;
   }
 
   _applyRateLimitHeaders(headers) {
@@ -95,10 +102,13 @@ export class QuipClient {
     for (;;) {
       await this.limiter.acquire();
       let res;
+      const started = this.now();
       try {
         res = await this.fetch(this.buildUrl(path), {
           headers: { Authorization: `Bearer ${this.token}` },
         });
+        this.requestMs += this.now() - started;
+        this.requestCount++;
       } catch (err) {
         if (errorRetries >= MAX_ERROR_RETRIES) {
           throw new QuipApiError(`Network error for ${path}: ${err.message}`, 0, path);

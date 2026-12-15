@@ -9,6 +9,32 @@ import { DirectoryWriter, ZipWriter } from "./writers";
 // https://quip.com/api/personal-token
 
 const NUM_API_CALLS_TO_PAUSE = 20;
+const BASE_TITLE = typeof document !== "undefined" ? document.title : "Quip-Exporter";
+
+/** Shows the progress in the browser tab, so it is visible while the tab is in the background. */
+function updateTabTitle(progress) {
+  if (typeof document === "undefined") {
+    return;
+  }
+  let prefix = "";
+  if (globalStore.exportPaused || globalStore.exportPausedByUser) {
+    prefix = "⏸ ";
+  } else if (!progress) {
+    prefix = "";
+  } else if (progress.phase === "scan") {
+    prefix = "… ";
+  } else if (progress.phase === "export" && progress.total > 0) {
+    prefix = `(${Math.floor((progress.done / progress.total) * 100)}%) `;
+  } else if (progress.phase === "done") {
+    prefix = globalStore.error || progress.failed > 0 ? "⚠ " : "✓ ";
+  }
+  document.title = prefix + BASE_TITLE;
+}
+
+function setProgress(progress) {
+  globalStore.progress = progress;
+  updateTabTitle(progress);
+}
 
 /** Never write the full access token into the (visible) log. */
 export function maskToken(token) {
@@ -70,7 +96,8 @@ export async function startExporting({ token, dirHandle }) {
   globalStore.zipFileFinished = false;
   globalStore.failures = [];
   globalStore.error = null;
-  globalStore.progress = null;
+  globalStore.waitingUntil = null;
+  setProgress(null);
   globalStore.addToLog(`Got access token: ${maskToken(token)}`);
   globalStore.addToLog("Start exporting");
 
@@ -78,6 +105,7 @@ export async function startExporting({ token, dirHandle }) {
   const limiter = new RateLimiter({
     onWait: (ms, at) => {
       if (ms >= 5000) {
+        globalStore.waitingUntil = at;
         globalStore.addToLog(
           `Waiting until ${new Date(at).toLocaleTimeString()} (${Math.round(
             ms / 1000
@@ -99,14 +127,18 @@ export async function startExporting({ token, dirHandle }) {
       globalStore.numAPIcalls = client.totalCalls;
       globalStore.exportPaused = true;
       globalStore.running = false;
+      updateTabTitle(globalStore.progress);
       await offerZip(writer, "_demo");
       await waitForUnpause();
       globalStore.running = true;
+      updateTabTitle(globalStore.progress);
     }
     if (globalStore.exportPausedByUser) {
+      updateTabTitle(globalStore.progress);
       await offerZip(writer, "_interim");
       await waitForUnpause();
       globalStore.running = true;
+      updateTabTitle(globalStore.progress);
     }
   };
 
@@ -116,9 +148,7 @@ export async function startExporting({ token, dirHandle }) {
     includeComments: globalStore.includeComments,
     log: (msg) => globalStore.addToLog(msg),
     checkpoint,
-    onProgress: (stats) => {
-      globalStore.progress = { ...stats, apiCalls: client.totalCalls };
-    },
+    onProgress: setProgress,
   });
 
   try {
@@ -129,7 +159,7 @@ export async function startExporting({ token, dirHandle }) {
     globalStore.failures = exporter.failures;
     globalStore.addToLog(`Export stopped: ${err.message}`);
   }
-  globalStore.progress = { ...exporter.stats, apiCalls: client.totalCalls };
+  globalStore.waitingUntil = null;
 
   try {
     await offerZip(writer, "");
@@ -138,4 +168,5 @@ export async function startExporting({ token, dirHandle }) {
   }
   globalStore.running = false;
   globalStore.finished = true;
+  setProgress(exporter.progress("done"));
 }

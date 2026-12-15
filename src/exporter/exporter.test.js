@@ -5,7 +5,7 @@ import { RateLimiter } from "./rateLimiter";
 import { MemoryWriter } from "./writers";
 import { API, createFakeQuip, defaultAccount } from "./testing/fakeQuip";
 
-function setup({ account, fakeOptions, writer, includeComments = true, token = "TOKEN" } = {}) {
+function setup({ account, fakeOptions, writer, includeComments = true, token = "TOKEN", onProgress } = {}) {
   const fake = createFakeQuip(account, fakeOptions);
   const clock = { t: Date.UTC(2026, 0, 1) };
   const now = () => clock.t;
@@ -23,7 +23,7 @@ function setup({ account, fakeOptions, writer, includeComments = true, token = "
     log: (m) => logs.push(m),
   });
   writer = writer || new MemoryWriter();
-  const exporter = new Exporter({ client, writer, includeComments, log: (m) => logs.push(m) });
+  const exporter = new Exporter({ client, writer, includeComments, log: (m) => logs.push(m), onProgress });
   return { fake, client, writer, exporter, logs, clock };
 }
 
@@ -210,6 +210,41 @@ describe("Exporter", () => {
       fakeOptions: { failures: { "1/threads/TDOC0000001/export/docx": [401] } },
     });
     await expect(exporter.run()).rejects.toThrow(/access token/);
+  });
+
+  it("reports progress: first the scan, then documents done out of the total", async () => {
+    const events = [];
+    const { exporter } = setup({ onProgress: (p) => events.push(p) });
+    await exporter.run();
+
+    const phases = events.map((e) => e.phase);
+    expect(phases[0]).toBe("scan");
+    expect(phases.indexOf("export")).toBeGreaterThan(phases.lastIndexOf("scan"));
+    expect(phases[phases.length - 1]).toBe("done");
+
+    const exportEvents = events.filter((e) => e.phase === "export");
+    expect(exportEvents.every((e) => e.total === 6)).toBe(true);
+    expect(exportEvents[0].done).toBe(0);
+    expect(exportEvents[0].remainingMs).toBeGreaterThan(0);
+    // done never goes backwards
+    exportEvents.reduce((prev, e) => {
+      expect(e.done).toBeGreaterThanOrEqual(prev);
+      return e.done;
+    }, 0);
+    expect(exportEvents.some((e) => e.current === "Budget")).toBe(true);
+
+    const last = events[events.length - 1];
+    expect(last).toMatchObject({ total: 6, done: 6, exported: 6, scannedFolders: 4, scannedDocuments: 6 });
+    expect(last.remainingMs).toBe(null);
+  });
+
+  it("counts unchanged documents as done when continuing an export", async () => {
+    const first = setup();
+    await first.exporter.run();
+    const events = [];
+    const second = setup({ writer: first.writer, onProgress: (p) => events.push(p) });
+    await second.exporter.run();
+    expect(events[events.length - 1]).toMatchObject({ total: 6, done: 6, unchanged: 6, exported: 0 });
   });
 
   it("does not keep state for zip exports", async () => {
