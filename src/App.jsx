@@ -230,11 +230,9 @@ class App extends React.Component {
                       dev.to/mindactuate
                     </a>
                     .
-                    <br />
-                    <br />
-                    Or you can send me an email to dnlgrnr911[at]gmail.com.
-                    <br />
-                    <br />
+                  </p>
+                  <p>Or you can send me an email to dnlgrnr911[at]gmail.com.</p>
+                  <p>
                     You can find the code repository of this app{" "}
                     <a
                       href="https://github.com/mindactuate/quip-exporter"
@@ -307,8 +305,8 @@ class App extends React.Component {
                   quip.com/dev/token
                 </a>{" "}
                 and paste it into the form input.
-                <br />
-                <br />
+              </p>
+              <p>
                 <s>
                   You can be sure that your token is used only locally in your
                   web browser and is not transmitted anywhere else but{" "}
@@ -350,17 +348,17 @@ class App extends React.Component {
                 or even days. The reason is that Quip limits the number of API
                 requests per minute and per hour for each API token. Please keep
                 this window open and your PC running.
-                <br />
-                <br />
+              </p>
+              <p>
                 <b className="warning">
                   Do not close or refresh this window / tab while exporting.
                 </b>{" "}
                 (When exporting into a folder, you can continue an interrupted
                 export later.)
-                <br />
-                <br /> If something cannot be exported, it is retried several
-                times and otherwise listed in <code>_export-report.md</code> and
-                below.
+              </p>
+              <p>
+                If something cannot be exported, it is retried several times and
+                otherwise listed in <code>_export-report.md</code> and below.
               </p>
               <h3>Where should the files go?</h3>
               <div id="exportoptions">
@@ -446,7 +444,7 @@ class App extends React.Component {
                   className="btn btn-secondary btn-block"
                   onClick={() => this.pauseExportingByUser()}
                 />
-                <p>
+                <p className="status-line">
                   <span className="status-running">Export running</span>
                   {globalStore.target === "folder" &&
                     globalStore.folderName && (
@@ -465,14 +463,15 @@ class App extends React.Component {
                     ? "You can download your current zip or continue with exporting."
                     : "The files exported so far are already in your folder."}
                 </p>
-                <input
-                  type="button"
-                  hidden={globalStore.target !== "zip"}
-                  disabled={!globalStore.zipFileFinished}
-                  value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
-                  className="btn btn-secondary"
-                  onClick={() => this.downloadZip()}
-                />
+                {globalStore.target === "zip" && (
+                  <input
+                    type="button"
+                    disabled={!globalStore.zipFileFinished}
+                    value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
+                    className="btn btn-secondary"
+                    onClick={() => this.downloadZip()}
+                  />
+                )}
                 <input
                   type="button"
                   value="Continue exporting"
@@ -489,14 +488,15 @@ class App extends React.Component {
                     ? "You can also download the current zip and have a look at the files."
                     : "You can already have a look at the files in your folder."}
                 </p>
-                <input
-                  type="button"
-                  hidden={globalStore.target !== "zip"}
-                  disabled={!globalStore.zipFileFinished}
-                  value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
-                  className="btn btn-secondary"
-                  onClick={() => this.downloadZip()}
-                />
+                {globalStore.target === "zip" && (
+                  <input
+                    type="button"
+                    disabled={!globalStore.zipFileFinished}
+                    value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
+                    className="btn btn-secondary"
+                    onClick={() => this.downloadZip()}
+                  />
+                )}
                 <input
                   type="button"
                   value="Donate and continue"
@@ -557,14 +557,15 @@ class App extends React.Component {
                     </ul>
                   </div>
                 )}
-                <input
-                  type="button"
-                  hidden={globalStore.target !== "zip"}
-                  disabled={!globalStore.zipFileFinished}
-                  value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
-                  className="btn btn-primary btn-block"
-                  onClick={() => this.downloadZip()}
-                />
+                {globalStore.target === "zip" && (
+                  <input
+                    type="button"
+                    disabled={!globalStore.zipFileFinished}
+                    value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
+                    className="btn btn-primary btn-block"
+                    onClick={() => this.downloadZip()}
+                  />
+                )}
               </div>
             </section>
           </div>

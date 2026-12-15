@@ -56,14 +56,25 @@ h3 {
   letter-spacing: -0.01em;
 }
 
+/* Vertical rhythm: 12 px below headings, 16 px between paragraphs,
+   24 px before a sub heading, 36 px before a new section inside a card. */
 h2 {
   font-size: 1.3rem;
-  margin: 0 0 14px;
+  margin: 0 0 12px;
 }
 
 h3 {
   font-size: 1.05rem;
-  margin: 22px 0 6px;
+  margin: 24px 0 12px;
+}
+
+.card h2:not(:first-child) {
+  margin-top: 36px;
+}
+
+h2 + *,
+h3 + * {
+  margin-top: 0;
 }
 
 s {
@@ -82,7 +93,7 @@ s {
   display: flex;
   align-items: center;
   gap: 18px;
-  margin-bottom: 26px;
+  margin-bottom: 24px;
 }
 
 .topbar h1 {
@@ -117,7 +128,10 @@ s {
   margin-bottom: 24px;
 }
 
-.card > :last-child {
+/* no extra space at the bottom of a card, also for nested last elements */
+.card > :last-child,
+.card > :last-child > :last-child,
+.media-body > :last-child {
   margin-bottom: 0;
 }
 
@@ -248,7 +262,7 @@ s {
 }
 
 #exportoptions {
-  margin-bottom: 16px;
+  margin-bottom: 20px;
 }
 
 .option {
@@ -294,7 +308,7 @@ s {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  margin-top: 14px;
+  margin-top: 12px;
   cursor: pointer;
 }
 
@@ -305,7 +319,7 @@ s {
   font-weight: 600;
   min-height: 48px;
   padding: 0 18px;
-  margin: 6px 0;
+  margin: 0;
   border-radius: 10px;
   border: 1px solid transparent;
   cursor: pointer;
@@ -326,8 +340,7 @@ s {
   cursor: not-allowed;
 }
 
-.btn[hidden] + .btn {
-  margin-left: 0;
+.btn:only-of-type {
   width: 100%; /* the only button in its row */
 }
 
@@ -389,7 +402,7 @@ s {
 /* ---------- progress, errors, log ---------- */
 
 #progressbox {
-  margin: 14px 0;
+  margin: 14px 0 0;
 }
 
 #progressbox progress {
@@ -425,14 +438,26 @@ s {
 }
 
 #progressbox p {
-  margin-top: 6px;
+  margin: 6px 0 0;
   font-size: 0.95em;
+}
+
+.status-line {
+  margin: 14px 0 0;
 }
 
 #failures ul {
   max-height: 300px;
   overflow-y: auto;
   font-size: 0.92em;
+}
+
+#failures > :last-child {
+  margin-bottom: 0;
+}
+
+#failures + .btn {
+  margin-top: 16px;
 }
 
 #logarea {
@@ -461,5 +486,5 @@ s {
 }
 
 #tokenform {
-  margin: 16px 0 28px;
+  margin-top: 16px;
 }
