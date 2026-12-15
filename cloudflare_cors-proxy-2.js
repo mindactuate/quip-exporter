@@ -10,13 +10,24 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Allow-Credentials": "true", // Required for cookies, authorization headers with HTTPS
+  // Let the app read Quip's rate limit headers so it can wait exactly as long as needed
+  "Access-Control-Expose-Headers": [
+    "Retry-After",
+    "X-Ratelimit-Limit",
+    "X-Ratelimit-Remaining",
+    "X-Ratelimit-Reset",
+    "X-Company-RateLimit-Limit",
+    "X-Company-RateLimit-Remaining",
+    "X-Company-RateLimit-Reset",
+    "X-Company-Retry-After",
+  ].join(", "),
 };
 
 // Only requests to the Quip API may be proxied. Without this check the worker
 // is an open proxy: anyone can send arbitrary URLs (the Origin header is
 // trivially spoofed outside of browsers) and forward Authorization headers to them.
 const ALLOWED_API_ORIGIN = "https://platform.quip.com";
-const ALLOWED_API_PATH_PREFIX = "/1/";
+const ALLOWED_API_PATH_PREFIXES = ["/1/", "/2/"];
 
 async function handleRequest(event) {
   let request = event.request;
@@ -35,7 +46,7 @@ async function handleRequest(event) {
   }
   if (
     target.origin !== ALLOWED_API_ORIGIN ||
-    !target.pathname.startsWith(ALLOWED_API_PATH_PREFIX) ||
+    !ALLOWED_API_PATH_PREFIXES.some((prefix) => target.pathname.startsWith(prefix)) ||
     target.username ||
     target.password
   ) {

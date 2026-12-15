@@ -6,21 +6,100 @@ import logo from "./assets/Logo_Quip-Exporter.png";
 import donateIcon from "./assets/icon_donate.png";
 import { saveAs } from "file-saver";
 
-import * as exporter from "./exporter/exporter";
+import { startExporting } from "./exporter/controller";
+import { DirectoryWriter } from "./exporter/writers";
+import { formatDuration } from "./exporter/progress";
 
 // https://quip.com/api/personal-token
 
+const folderSupported = DirectoryWriter.isSupported();
+if (folderSupported) {
+  globalStore.target = "folder";
+}
+
+const ProgressBox = view(() => {
+  const p = globalStore.progress;
+  if (!p || !(globalStore.running || globalStore.exportPaused || globalStore.exportPausedByUser)) {
+    return null;
+  }
+  const paused = globalStore.exportPaused || globalStore.exportPausedByUser;
+  const waiting = !paused && globalStore.waitingUntil && globalStore.waitingUntil > Date.now();
+
+  if (p.phase === "scan") {
+    return (
+      <div id="progressbox">
+        <progress />
+        <p>
+          Reading your folders: {p.scannedFolders} folders and{" "}
+          {p.scannedDocuments.toLocaleString()} documents found so far…
+        </p>
+      </div>
+    );
+  }
+
+  const percent = p.total > 0 ? Math.floor((p.done / p.total) * 100) : 100;
+  return (
+    <div id="progressbox">
+      <progress value={p.done} max={Math.max(p.total, 1)} />
+      <p>
+        <b>
+          {p.done.toLocaleString()} of {p.total.toLocaleString()} documents ({percent}%)
+        </b>
+        {p.unchanged > 0 && <> · {p.unchanged.toLocaleString()} unchanged since the last export</>}
+        {p.failed > 0 && (
+          <span style={{ color: "red" }}> · {p.failed.toLocaleString()} with errors</span>
+        )}
+        <br />
+        {paused ? (
+          "Paused"
+        ) : (
+          <>
+            {p.remainingMs !== null && <>About {formatDuration(p.remainingMs)} left. </>}
+            {waiting ? (
+              <>
+                Waiting for Quip's rate limit until{" "}
+                {new Date(globalStore.waitingUntil).toLocaleTimeString()}.
+              </>
+            ) : (
+              p.current && <>Exporting “{p.current}”</>
+            )}
+          </>
+        )}
+      </p>
+    </div>
+  );
+});
+
 class App extends React.Component {
-  startExporting() {
-    globalStore.zipFileFinished = false;
-    if(!globalStore.running && !globalStore.exportPaused && !globalStore.exportPausedByUser){
-      globalStore.finished = false;
-      let at = document.getElementById("accesstoken").value;
-      exporter.startExporting(at);
-    } else if (globalStore.exportPausedByUser){
+  async startExporting() {
+    if (globalStore.exportPausedByUser) {
       globalStore.exportPausedByUser = false;
       globalStore.running = true;
+      return;
     }
+    if (globalStore.running || globalStore.exportPaused) {
+      return;
+    }
+    const token = document.getElementById("accesstoken").value;
+    if (!token.trim()) {
+      globalStore.addToLog("Please paste your Quip access token first");
+      return;
+    }
+    let dirHandle;
+    if (globalStore.target === "folder") {
+      try {
+        dirHandle = await window.showDirectoryPicker({ id: "quip-export", mode: "readwrite" });
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          globalStore.addToLog(`Could not open the folder: ${err.message}`);
+        }
+        return;
+      }
+      globalStore.folderName = dirHandle.name;
+    }
+    globalStore.zipFileFinished = false;
+    globalStore.finished = false;
+    startExporting({ token, dirHandle });
   }
 
   donateAndContinue() {
@@ -30,7 +109,7 @@ class App extends React.Component {
   }
 
   downloadZip() {
-    saveAs(globalStore.zipFile, globalStore.rootDir);
+    saveAs(globalStore.zipFile, `${globalStore.rootDir}.zip`);
   }
 
   pauseExportingByUser(){
@@ -68,18 +147,21 @@ class App extends React.Component {
                         account's{" "}
                       </li>
                       <li>
-                        <span id="highlight">private &amp; shared folders</span>
+                        <span id="highlight">private, shared &amp; group folders</span>
                         .
                       </li>
                     </ul>
                     <p>The files will be exported as</p>
                     <ul>
                       <li>
-                        <span id="highlight">HTML, md &amp; docx</span> files
+                        <span id="highlight">HTML &amp; md</span> files, plus{" "}
+                        <span id="highlight">docx</span> for documents,{" "}
+                        <span id="highlight">xlsx</span> for spreadsheets and{" "}
+                        <span id="highlight">pdf</span> for slides
                       </li>
                       <li>
-                        <span id="highlight">including all of your images</span>
-                        .
+                        <span id="highlight">including all of your images</span>,
+                        attached files and comments.
                       </li>
                     </ul>
                     <p>
@@ -230,11 +312,66 @@ class App extends React.Component {
               <br />
               <b style={{ color: "red" }}>
                 Do not close or refresh this window / tab while exporting.
-              </b>
+              </b>{" "}
+              (When exporting into a folder, you can continue an interrupted
+              export later.)
               <br />
-              <br /> After the export is complete you can download a zip (which
-              is generated and filled by your browser on the run.)
+              <br /> If something cannot be exported, it is retried several
+              times and otherwise listed in <code>_export-report.md</code> and
+              below.
             </p>
+            <h3>Where should the files go?</h3>
+            <div id="exportoptions">
+              <label>
+                <input
+                  type="radio"
+                  name="target"
+                  value="folder"
+                  disabled={!folderSupported || globalStore.running}
+                  checked={globalStore.target === "folder"}
+                  onChange={() => (globalStore.target = "folder")}
+                />{" "}
+                <b>Into a folder on my computer</b> (recommended)
+              </label>
+              <p className="optionhint">
+                {folderSupported ? (
+                  <>
+                    Files are written directly to disk, so even very large
+                    accounts work. If the export is interrupted, choose the same
+                    folder again: it continues where it stopped and skips
+                    documents that did not change.
+                  </>
+                ) : (
+                  <>Only available in Chrome, Edge and other Chromium browsers.</>
+                )}
+              </p>
+              <label>
+                <input
+                  type="radio"
+                  name="target"
+                  value="zip"
+                  disabled={globalStore.running}
+                  checked={globalStore.target === "zip"}
+                  onChange={() => (globalStore.target = "zip")}
+                />{" "}
+                <b>As a zip download</b>
+              </label>
+              <p className="optionhint">
+                Works in every browser. The zip is built in your browser's
+                memory, so very large accounts may not fit. An interrupted
+                export has to start again.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  disabled={globalStore.running}
+                  checked={globalStore.includeComments}
+                  onChange={(e) => (globalStore.includeComments = e.target.checked)}
+                />{" "}
+                Export comments (one more API call per document, so it takes a
+                bit longer)
+              </label>
+            </div>
             <div hidden={globalStore.running}>
               <input
                 type="button"
@@ -247,33 +384,56 @@ class App extends React.Component {
             <div hidden={!globalStore.running}>
               <input
                 type="button"
-                value="Pause exporting and download zip"
+                value={
+                  globalStore.target === "zip"
+                    ? "Pause exporting and download zip"
+                    : "Pause exporting"
+                }
                 style={{ width: "100%", height: "50px" }}
                 onClick={() => this.pauseExportingByUser()}
               />
               <p>
                 <b style={{ color: "limegreen" }}>&#9679; Export running</b>
+                {globalStore.target === "folder" && globalStore.folderName && (
+                  <> into the folder <b>{globalStore.folderName}</b></>
+                )}
               </p>
             </div>
+            <ProgressBox />
             <div hidden={!globalStore.exportPausedByUser}>
-              <p>Your paused your export. You can download your current zip or continue with exporting.</p>
+              <p>
+                You paused your export.{" "}
+                {globalStore.target === "zip"
+                  ? "You can download your current zip or continue with exporting."
+                  : "The files exported so far are already in your folder."}
+              </p>
               <input
                 type="button"
+                hidden={globalStore.target !== "zip"}
                 disabled={!globalStore.zipFileFinished}
                 value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
                 id="callToAction"
                 onClick={() => this.downloadZip()}
+              />
+              <input
+                type="button"
+                value="Continue exporting"
+                id="callToAction"
+                onClick={() => this.startExporting()}
               />
             </div>
             <div hidden={!globalStore.exportPaused}>
               <p>
                 You exported <b>{globalStore.numAPIcalls}</b> documents and
                 images now. A friendly reminder:{" "}
-                <b>Please donate just a little.</b> You can also download the
-                current zip and have a look at the files.
+                <b>Please donate just a little.</b>{" "}
+                {globalStore.target === "zip"
+                  ? "You can also download the current zip and have a look at the files."
+                  : "You can already have a look at the files in your folder."}
               </p>
               <input
                 type="button"
+                hidden={globalStore.target !== "zip"}
                 disabled={!globalStore.zipFileFinished}
                 value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
                 id="callToAction"
@@ -288,9 +448,52 @@ class App extends React.Component {
               />
             </div>
             <div hidden={!globalStore.finished}>
-              <p>Your export is finished.</p>
+              <p>
+                {globalStore.error
+                  ? `Your export stopped: ${globalStore.error}`
+                  : "Your export is finished."}{" "}
+                {globalStore.progress && (
+                  <>
+                    {globalStore.progress.exported} documents exported
+                    {globalStore.progress.unchanged > 0 &&
+                      `, ${globalStore.progress.unchanged} unchanged since the last export`}
+                    {globalStore.progress.failed > 0 &&
+                      `, ${globalStore.progress.failed} with errors`}
+                    .
+                  </>
+                )}
+                {globalStore.target === "folder" && globalStore.folderName && (
+                  <> The files are in the folder <b>{globalStore.folderName}</b>.</>
+                )}
+              </p>
+              {globalStore.failures.length > 0 && (
+                <div id="failures">
+                  <p>
+                    <b style={{ color: "red" }}>
+                      {globalStore.failures.length === 1
+                        ? "1 item could not be exported:"
+                        : `${globalStore.failures.length} items could not be exported:`}
+                    </b>
+                    {globalStore.target === "folder" &&
+                      " start the export again with the same folder to retry them."}
+                  </p>
+                  <ul>
+                    {globalStore.failures.map((f, i) => (
+                      <li key={i}>
+                        {f.what}: {f.message}{" "}
+                        {f.link && (
+                          <a href={f.link} target="_blank" rel="noopener noreferrer">
+                            open in Quip
+                          </a>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <input
                 type="button"
+                hidden={globalStore.target !== "zip"}
                 disabled={!globalStore.zipFileFinished}
                 value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
                 style={{

@@ -10,12 +10,16 @@ Quip is a great tool to create well formatted documents on desktop as well as on
 This tool will perform a
 
 - **full export** of your Quip account's
-- **private & shared folders**.
+- **private, shared & group folders**.
 
 The files will be exported as
 
-- **HTML, md & docx** files
-- **including all of your images**.
+- **HTML & md** files, plus **docx** for documents, **xlsx** for spreadsheets and **pdf** for slides
+- **including all of your images, attached files and comments**.
+
+You can export **straight into a folder on your computer** (Chrome, Edge and other Chromium browsers) or **as a zip download** (every browser). In folder mode even very large accounts work, an interrupted export continues where it stopped, and a later export only downloads documents that changed.
+
+Duplicate titles get numbered (`Notes`, `Notes (2)`), titles in any language are kept, and everything that could not be exported is listed in `_export-report.md`.
 
 Please keep in mind that it will not loop through your recycle bin and starred folder.
 
@@ -44,11 +48,10 @@ Further I would be very happy about a Github star from you. :)
 - [Quip](https://quip.com/) the "thing" it's all about
 - [ReactJS](https://react.dev/) and [Vite](https://vite.dev/)
 - [react-easy-state](https://github.com/RisingStack/react-easy-state), an amazing simple state management tool for ReactJS
-- [patiently](https://github.com/mindactuate/patiently), my own tool, which I have written especially for the Quip Exporter, but which is now used in many projects
 - [Cloudflare workers](https://workers.cloudflare.com/) for the CORS proxy (but I am in contact with Quip, perhaps I'll get a CORS trust)
-- [axios](https://github.com/axios/axios)
 - [file-saver](https://github.com/eligrey/FileSaver.js)
-- [turndown](https://github.com/domchristie/turndown)
+- [JSZip](https://stuk.github.io/jszip/)
+- [turndown](https://github.com/domchristie/turndown) with [turndown-plugin-gfm](https://www.npmjs.com/package/@joplin/turndown-plugin-gfm) for tables
 ## Development
 
 Requires Node.js 20.19+ or 22.12+.
