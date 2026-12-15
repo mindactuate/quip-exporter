@@ -20,3 +20,19 @@
 .App-link {
   color: #09d3ac;
 }
+
+#exportoptions label {
+  display: block;
+  margin-top: 8px;
+}
+
+.optionhint {
+  margin: 2px 0 8px 22px;
+  font-size: 0.9em;
+  color: #555;
+}
+
+#failures ul {
+  max-height: 300px;
+  overflow-y: auto;
+}

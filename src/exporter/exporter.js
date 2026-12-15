@@ -1,488 +1,453 @@
-import globalStore from "../globalStore";
-import axios from "axios";
 import TurndownService from "turndown";
-import JSZip from "jszip";
-import { LimitWaiter } from "patiently";
-import config from "../config";
+import { gfm } from "@joplin/turndown-plugin-gfm";
+import { NameRegistry, sanitizeName, joinPath } from "./names";
+import { rewriteBlobs, escapeHtml, extensionForContentType } from "./html";
+import { messagesToMarkdown } from "./comments";
+import { QuipApiError } from "./quipClient";
 
-// https://quip.com/api/personal-token
+export const STATE_PATH = ".quip-exporter/state.json";
+export const REPORT_PATH = "_export-report.md";
 
-let mdService = new TurndownService();
-let zipService = new JSZip();
+// every file a document can produce; its name must be free with each suffix
+const DOC_SUFFIXES = [".html", ".md", ".docx", ".xlsx", ".pdf", ".comments.md", "_files"];
 
-let waiter = new LimitWaiter({
-  startWaitingCallback: (res) => {
-    console.log(res);
-    let secToWait = 0;
-    Object.keys(res).forEach(key => { 
-      if (key.includes("secondsToWait")) { 
-        secToWait = res[key];
-      }
-    });
-    let currTime = new Date();
-    globalStore.addToLog(`Sorry, you have to wait til ${new Date(currTime.setSeconds(currTime.getSeconds() + secToWait)).toLocaleTimeString()} (${secToWait} seconds) due to api rate limits of quip.com. More info: ${JSON.stringify(res)}`);
-  },
-  endWaitingCallback: (res) => console.log(res),
-  waitingTickCallback: (res) => console.log(res),
-  minutelyLimit: 50, // official rate limit of any quip.com user
-  hourlyLimit: 750, // official rate limit of any quip.com user
-  // minutelyLimit: 180, // special rate limit of Daniel Gruner's quip.com user
-  // hourlyLimit: 1500, // special rate limit of Daniel Gruner's quip.com user
-  msBetweenTwoCalls: 0,
-  test: false,
-});
+const FOLDER_BATCH = 50;
+const THREAD_BATCH = 100; // documented maximum of GET /2/threads/?ids=
+const MESSAGE_PAGE = 100; // documented maximum of GET /1/messages/{id}?count=
 
-let d = new Date();
-let rootDir = clean(d.toLocaleString());
-var path = [rootDir];
-// let numAPICallsToPause = 50;
-let numAPICallsToPause = 20;
+// What to download in addition to HTML/Markdown, by thread type
+const BINARY_EXPORTS = {
+  document: { path: "export/docx", ext: ".docx", label: "docx" },
+  spreadsheet: { path: "export/xlsx", ext: ".xlsx", label: "xlsx" },
+  slides: { path: "export/pdf", ext: ".pdf", label: "pdf" },
+};
 
-export let startExporting = function (quipToken) {
-  if (quipToken) {
-    globalStore.running = true;
-    globalStore.quipToken = quipToken; // "cache" quip token
-    globalStore.addToLog(`Got access token: ${maskToken(quipToken)}`);
-    globalStore.addToLog(`Start exporting`);
-    getUser((user) => {
-      let sharedFolderIds = user["shared_folder_ids"];
-      let sharedFolderChildren = [];
-      if (Array.isArray(sharedFolderIds)) {
-        sharedFolderIds.forEach((folderId) => {
-          sharedFolderChildren.push({ folder_id: folderId });
-        });
-      }
-      let sharedFolder = {
-        children: sharedFolderChildren,
-        folder: {
-          id: "12345",
-          title: "Shared",
-        }
-      };
-      let groupFolderIds = user["group_folder_ids"];
-      let groupFolderChildren = [];
-      if (Array.isArray(groupFolderIds)) {
-        groupFolderIds.forEach((folderId) => {
-          groupFolderChildren.push({ folder_id: folderId });
-        })
-      }
-      let groupFolder = {
-        children: groupFolderChildren,
-        folder: {
-          id: "67890",
-          title: "Group"
-        }
-      }
-
-      getFolder(user["private_folder_id"], (privateFolder) => {
-        console.log("loop over private folder docs");
-        waterfallOverFolder(privateFolder, processObj, function (tree) {
-          console.log("In queue:", waiter.callbackQueue.length);
-          console.log("loop over shared folders");
-          waterfallOverFolder(sharedFolder, processObj, function (tree) {
-            console.log("In queue:", waiter.callbackQueue.length);
-            console.log("loop over group folders");
-            waterfallOverFolder(groupFolder, processObj, function (tree) {
-              globalStore.addToLog("Finished exporting");
-              globalStore.addToLog("Used " + waiter.totalC + " api calls");
-              globalStore.addToLog("Creating zip file");
-
-              setTimeout(() => {
-                zipService.generateAsync({ type: "blob" }).then(function (blob) {
-                  globalStore.addToLog(`Zip file ${rootDir} created`);
-                  globalStore.zipFile = blob;
-                  globalStore.rootDir = rootDir;
-                  globalStore.zipFileFinished = true;
-                  globalStore.finished = true;
-                  globalStore.running = false;
-                });
-              }, 10000);
-            });
-          });
-        });
-      });
-    });
-  } else {
-    globalStore.addToLog(`No access token delivered`);
-    globalStore.addToLog(`Please deliver access token`);
-    globalStore.running = false;
+function chunk(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) {
+    out.push(list.slice(i, i + size));
   }
-};
+  return out;
+}
 
-let getUser = async (callback) => {
-  waiter.wait(() => {
-    let url = `${config.quipHost}users/current`;
-    axios
-      .get(url, {
-        headers: {
-          Authorization: "Bearer " + globalStore.quipToken,
-        },
-      })
-      .then((res) => {
-        if (res && res.data) {
-          let user = res.data;
-          console.log(user);
-          globalStore.addToLog(
-            `Received user object with the user's name ${user.name}`
-          );
-          callback(user);
-        } else {
-          globalStore.addToLog(`No user object received`);
-        }
-      })
-      .catch((err) => {
-        globalStore.running = false;
-        globalStore.addToLog(
-          `Error while getting user: ${JSON.stringify(err.message)}`
-        );
-        if (
-          err.response &&
-          err.response.status &&
-          err.response.status === 401
-        ) {
-          globalStore.addToLog("Your access token seems to be invalid.");
-        }
-      });
-  });
-};
+function emptyState() {
+  return { version: 1, folders: {}, threads: {} };
+}
 
-let getFolder = async (id, callback) => {
-  waiter.wait(() => {
-    let url = `${config.quipHost}folders/${id}`;
-    axios
-      .get(url, {
-        headers: {
-          Authorization: "Bearer " + globalStore.quipToken,
-        },
-      })
-      .then((res) => {
-        if (res && res.data) {
-          let folder = res.data;
-          console.log(folder);
-          globalStore.addToLog(
-            `Start exporting folder with the title ${folder.folder.title}`
-          );
-          callback(folder);
-        } else {
-          globalStore.addToLog(`No folder object received`);
-        }
-      })
-      .catch((err) => {
-        globalStore.running = false;
-        globalStore.addToLog(
-          `Error while getting folder: ${JSON.stringify(err.message)}, try to skip`
-        );
-        callback(null)
-        if (
-          err.response &&
-          err.response.status &&
-          err.response.status === 401
-        ) {
-          globalStore.addToLog("Your access token seems to be invalid.");
-        }
-      });
-  });
-};
+/**
+ * Exports everything the user can see in Quip.
+ *
+ * - All work is sequential and awaited: the export is only finished when
+ *   every file is written.
+ * - Each failure is recorded instead of silently skipped, and listed in a
+ *   report at the end.
+ * - With a writer that supports it, progress is stored next to the files so
+ *   an interrupted export continues where it stopped, and documents that did
+ *   not change since the last run are skipped.
+ */
+export class Exporter {
+  constructor({
+    client,
+    writer,
+    includeComments = true,
+    log = () => {},
+    checkpoint = async () => {},
+    onProgress = () => {},
+  }) {
+    this.client = client;
+    this.writer = writer;
+    this.includeComments = includeComments;
+    this.log = log;
+    this.checkpoint = checkpoint;
+    this.onProgress = onProgress;
 
-// https://mostafa-samir.github.io/async-iterative-patterns-pt1/
-function waterfallOverFolder(folder, iterator, callback) {
-  var tree = {};
+    this.md = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+    this.md.use(gfm); // tables, task lists, strikethrough
+    this.names = new NameRegistry();
+    this.state = emptyState();
+    this.visitedFolders = new Set();
+    this.seenThreads = new Set();
+    this.useV1Threads = false;
+    this.failures = [];
+    this.stats = { exported: 0, unchanged: 0, duplicates: 0, failed: 0, files: 0 };
+  }
 
-  if (folder !== null) {
-    const id = folder.folder.id;
-    tree[id] = [];
-    var nextItemIndex = 0;
-    const length = folder.children.length;
-    const name = folder.folder.title;
-    const cleanName = clean(name);
+  // ---------- state (resume) ----------
 
-    path.push(cleanName);
-
-    // createFolder(path.join('/')); // folder will be generated directly in zip
-
-    function report(res) {
-      if (res) {
-        tree[id].push(res);
-      }
-      nextItemIndex++;
-      if (nextItemIndex === length) {
-        path.pop();
-        callback(tree);
-      } else {
-        iterator(folder.children[nextItemIndex], report);
-      }
+  async _loadState() {
+    if (!this.writer.supportsResume) {
+      return;
     }
-
-    // had the case of an empty folder with 0 children
-    if (length > 0) {
-      iterator(folder.children[0], report);
-    } else {
-      path.pop();
-      callback(tree);
+    const text = await this.writer.readText(STATE_PATH);
+    if (!text) {
+      return;
     }
-  } else {
-    callback(tree);
-  }
-}
-
-// never write the full access token into the (visible) log
-function maskToken(token) {
-  if (!token || token.length <= 8) {
-    return "****";
-  }
-  return `${token.substr(0, 4)}****${token.substr(-4)}`;
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-// https://stackoverflow.com/questions/1909815/regex-to-compare-strings-with-umlaut-and-non-umlaut-variations
-// https://stackoverflow.com/questions/4374822/remove-all-special-characters-with-regexp
-function clean(str) {
-  let tr = { ä: "ae", ü: "ue", ö: "oe", ß: "ss", Ä: "Ae", Ü: "Ue", Ö: "Oe" };
-  let clean = str.replace(/[^A-Za-z0-9äöüÄÖÜß]/gi, "");
-  clean = clean.replace(/[äöüÄÖÜß]/g, function ($0) {
-    return tr[$0];
-  });
-  return clean;
-}
-
-function waitForUnpause() {
-  return new Promise((resolve) => {
-    let interval = setInterval(() => {
-      console.log(`paused: ${globalStore.exportPaused}, paused by User: ${globalStore.exportPausedByUser}, running: ${globalStore.running}`);
-      if (!globalStore.exportPaused && !globalStore.exportPausedByUser) {
-        clearInterval(interval);
-        resolve();
+    try {
+      const state = JSON.parse(text);
+      if (state && state.version === 1) {
+        this.state = { ...emptyState(), ...state };
       }
-    }, 2000);
-  });
-}
-
-// iterator
-async function processObj(obj, report) {
-
-  // generate demo zip
-  if (waiter.totalC > numAPICallsToPause && !globalStore.donated) {
-    globalStore.numAPIcalls = waiter.totalC;
-    globalStore.exportPaused = true; // pause export and ask for donation
-    globalStore.running = false;
-    globalStore.zipFile = null;
-    globalStore.addToLog("Creating zip file");
-
-    setTimeout(() => {
-      zipService.generateAsync({ type: "blob" }).then(function (blob) {
-        globalStore.addToLog(`Zip file ${rootDir}_demo created`);
-        globalStore.zipFile = blob;
-        globalStore.rootDir = rootDir + "_demo";
-        globalStore.zipFileFinished = true;
-      });
-    }, 10000);
-    await waitForUnpause();
-    globalStore.running = true;
+    } catch {
+      this.log("Could not read the progress file of an earlier export, starting from scratch.");
+      return;
+    }
+    // names from the earlier run stay the same
+    for (const dir of Object.values(this.state.folders)) {
+      const parts = dir.split("/");
+      const name = parts.pop();
+      this.names.reserve(parts.join("/"), name);
+    }
+    for (const t of Object.values(this.state.threads)) {
+      this.names.reserve(t.dir, t.base, DOC_SUFFIXES);
+    }
+    const done = Object.values(this.state.threads).filter((t) => t.done).length;
+    this.log(`Found an earlier export in this folder with ${done} documents. Continuing it.`);
   }
 
-  // generate interim zip
-  if (globalStore.exportPausedByUser) {
-    globalStore.zipFile = null;
-    globalStore.addToLog("Creating zip file");
-
-    setTimeout(() => {
-      zipService.generateAsync({ type: "blob" }).then(function (blob) {
-        globalStore.addToLog(`Zip file ${rootDir}_interim created`);
-        globalStore.zipFile = blob;
-        globalStore.rootDir = rootDir + "_interim";
-        globalStore.zipFileFinished = true;
-      });
-    }, 10000);
-    await waitForUnpause();
-    globalStore.running = true;
+  async _saveState() {
+    if (this.writer.supportsResume) {
+      await this.writer.write(STATE_PATH, JSON.stringify(this.state));
+    }
   }
 
-  if (obj.hasOwnProperty("thread_id")) {
-    getThread(obj["thread_id"], (thread) => {
-      if (thread !== null) {
-        let threadName = clean(thread.thread.title);
+  async _write(path, data) {
+    await this.writer.write(path, data);
+    this.stats.files++;
+  }
 
-        path.push(threadName);
-        let threadFilePath = path.join("/");
-        path.pop();
+  _fail(what, err, link) {
+    const message = err instanceof Error ? err.message : String(err);
+    this.failures.push({ what, message, link });
+    this.log(`ERROR ${what}: ${message}`);
+    if (err instanceof QuipApiError && err.status === 401) {
+      throw new QuipApiError("Your access token seems to be invalid or expired.", 401, err.path);
+    }
+  }
 
-        extractAndReplaceImgsInHTML(
-          thread.html,
-          thread.thread.id,
-          threadName,
-          (html) => {
-            createHTMLAndMdFile(threadFilePath, thread.thread.title, html);
-            fetchDocxAndWriteToFile(obj["thread_id"], threadFilePath);
-            report(obj["thread_id"]);
+  // ---------- Quip API ----------
+
+  async _getFolders(ids) {
+    const result = new Map();
+    for (const part of chunk(ids, FOLDER_BATCH)) {
+      try {
+        const res = await this.client.request(`1/folders/?ids=${part.join(",")}`);
+        for (const id of part) {
+          if (res[id] && res[id].folder) {
+            result.set(id, res[id]);
           }
-        );
-      } else {
-        report(obj["thread_id"])
+        }
+      } catch (err) {
+        if (err instanceof QuipApiError && err.status === 401) {
+          throw err;
+        }
+        // bulk request not possible: fall back to one request per folder
+        for (const id of part) {
+          try {
+            result.set(id, await this.client.request(`1/folders/${id}`));
+          } catch (e) {
+            this._fail(`folder ${id}`, e);
+          }
+        }
       }
-    });
-  } else if (obj.hasOwnProperty("folder_id")) {
-    getFolder(obj["folder_id"], (folder) => {
-      // recursion
-      waterfallOverFolder(folder, processObj, function (tree) {
-        report(tree);
-      });
-    });
-  } else {
-    report(null);
-  }
-}
-
-let getThread = async (id, callback) => {
-  waiter.wait(() => {
-    let url = `${config.quipHost}threads/${id}`;
-    axios
-      .get(url, {
-        headers: {
-          Authorization: "Bearer " + globalStore.quipToken,
-        },
-      })
-      .then((res) => {
-        if (res && res.data && res.data.thread) {
-          let thread = res.data;
-          globalStore.addToLog(
-            `Start exporting thread with the title ${clean(
-              thread.thread.title
-            )}`
-          );
-          callback(thread);
-        } else {
-          globalStore.addToLog(
-            `Lost thread with the id ${id}, please check with https://platform.quip.com/1/threads/${id}`
-          );
+      for (const id of part) {
+        if (!result.has(id) && !this.failures.some((f) => f.what === `folder ${id}`)) {
+          this._fail(`folder ${id}`, new Error("Quip returned no data for this folder"));
         }
-      })
-      .catch((err) => {
-        console.log(err);
-        globalStore.addToLog(
-          `Error while getting thread: ${JSON.stringify(err.message)}, try to skip`
-        );
-        callback(null);
-        if (
-          err.response &&
-          err.response.status &&
-          err.response.status === 401
-        ) {
-          globalStore.addToLog("Your access token seems to be invalid.");
+      }
+    }
+    return result;
+  }
+
+  /** Metadata (title, type, updated_usec) of many threads with few requests. */
+  async _getThreadMeta(ids) {
+    const result = new Map();
+    if (this.useV1Threads) {
+      return result;
+    }
+    for (const part of chunk(ids, THREAD_BATCH)) {
+      try {
+        const res = await this.client.request(`2/threads/?ids=${part.join(",")}`);
+        for (const id of part) {
+          if (res[id] && res[id].id) {
+            result.set(id, res[id]);
+          }
+        }
+      } catch (err) {
+        if (err instanceof QuipApiError && err.status === 401) {
+          throw err;
+        }
+        // e.g. an older CORS proxy that only allows /1/ -> use the v1 API
+        this.log(`Quip API v2 not available (${err.message}), using API v1 for documents.`);
+        this.useV1Threads = true;
+        return new Map();
+      }
+    }
+    return result;
+  }
+
+  /** Returns {meta, html}. */
+  async _getThreadContent(id, meta) {
+    if (!this.useV1Threads && meta) {
+      try {
+        let html = "";
+        let cursor = "";
+        do {
+          const res = await this.client.request(
+            `2/threads/${id}/html${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`
+          );
+          html += res.html || "";
+          cursor = res.response_metadata && res.response_metadata.next_cursor;
+        } while (cursor);
+        return { meta, html };
+      } catch (err) {
+        if (!(err instanceof QuipApiError) || ![400, 403, 404].includes(err.status)) {
+          throw err;
+        }
+        // try the older endpoint for this document before giving up
+        this.log(`Quip API v2 could not deliver this document (${err.message}), trying API v1.`);
+      }
+    }
+    const res = await this.client.request(`1/threads/${id}`);
+    return { meta: res.thread, html: res.html || "" };
+  }
+
+  async _getAllMessages(id) {
+    const all = [];
+    let before = null;
+    for (;;) {
+      const page = await this.client.request(
+        `1/messages/${id}?count=${MESSAGE_PAGE}${before ? `&max_created_usec=${before}` : ""}`
+      );
+      if (!Array.isArray(page) || page.length === 0) {
+        break;
+      }
+      all.push(...page);
+      if (page.length < MESSAGE_PAGE) {
+        break;
+      }
+      before = Math.min(...page.map((m) => m.created_usec)) - 1;
+    }
+    return all;
+  }
+
+  // ---------- export ----------
+
+  async run() {
+    await this._loadState();
+
+    const user = await this.client.request("1/users/current");
+    this.log(`Exporting the Quip account of ${user.name}`);
+
+    const sharedIds = Array.isArray(user.shared_folder_ids) ? user.shared_folder_ids : [];
+    const groupIds = Array.isArray(user.group_folder_ids) ? user.group_folder_ids : [];
+
+    const privateFolders = await this._getFolders([user.private_folder_id].filter(Boolean));
+    for (const [id, folder] of privateFolders) {
+      await this._exportFolder(id, folder, "");
+    }
+    await this._exportFolderList("Shared", sharedIds);
+    await this._exportFolderList("Group", groupIds);
+
+    await this._writeReport();
+    await this._saveState();
+    this.log(
+      `Finished: ${this.stats.exported} documents exported, ${this.stats.unchanged} unchanged, ` +
+        `${this.failures.length} errors, ${this.client.totalCalls} API calls.`
+    );
+    return { stats: this.stats, failures: this.failures };
+  }
+
+  async _exportFolderList(title, ids) {
+    if (ids.length === 0) {
+      return;
+    }
+    const dir = this._folderDir(`virtual:${title}`, "", title);
+    const folders = await this._getFolders(ids);
+    for (const id of ids) {
+      if (folders.has(id)) {
+        await this._exportFolder(id, folders.get(id), dir);
+      }
+    }
+  }
+
+  _folderDir(id, parentDir, title) {
+    if (this.state.folders[id]) {
+      return this.state.folders[id];
+    }
+    const name = this.names.claim(parentDir, sanitizeName(title));
+    const dir = joinPath(parentDir, name);
+    this.state.folders[id] = dir;
+    return dir;
+  }
+
+  async _exportFolder(id, folder, parentDir) {
+    if (this.visitedFolders.has(id)) {
+      // the same folder can be linked from several places
+      return;
+    }
+    this.visitedFolders.add(id);
+
+    const dir = this._folderDir(id, parentDir, folder.folder.title);
+    this.log(`Exporting folder ${dir}`);
+
+    const children = Array.isArray(folder.children) ? folder.children : [];
+    const threadIds = children.map((c) => c.thread_id).filter(Boolean);
+    const folderIds = children
+      .map((c) => c.folder_id)
+      .filter((fid) => fid && !this.visitedFolders.has(fid));
+
+    const meta = await this._getThreadMeta(threadIds.filter((t) => !this.seenThreads.has(t)));
+    for (const threadId of threadIds) {
+      await this._exportThread(threadId, meta.get(threadId), dir);
+    }
+
+    if (folderIds.length > 0) {
+      const subfolders = await this._getFolders(folderIds);
+      for (const fid of folderIds) {
+        if (subfolders.has(fid)) {
+          await this._exportFolder(fid, subfolders.get(fid), dir);
+        }
+      }
+    }
+  }
+
+  async _exportThread(id, meta, dir) {
+    if (this.seenThreads.has(id)) {
+      this.stats.duplicates++;
+      return; // already exported in another folder during this run
+    }
+    this.seenThreads.add(id);
+
+    const prev = this.state.threads[id];
+    if (prev && prev.done && meta && prev.updated_usec === meta.updated_usec) {
+      this.stats.unchanged++;
+      return;
+    }
+
+    await this.checkpoint();
+
+    const link = `https://quip.com/${(meta && meta.secret_path) || id}`;
+    let content;
+    try {
+      content = await this._getThreadContent(id, meta);
+    } catch (err) {
+      this.stats.failed++;
+      this._fail(`document "${(meta && meta.title) || id}" in ${dir || "/"}`, err, link);
+      return;
+    }
+
+    const thread = content.meta || {};
+    if (!meta && prev && prev.done && thread.updated_usec && prev.updated_usec === thread.updated_usec) {
+      // API v1: metadata only arrives together with the content
+      this.stats.unchanged++;
+      return;
+    }
+    const title = thread.title || "Untitled";
+    const type = String(thread.type || "document").toLowerCase();
+    const base =
+      prev && prev.dir === dir
+        ? prev.base
+        : this.names.claim(dir, sanitizeName(title), DOC_SUFFIXES);
+    const filePath = joinPath(dir, base);
+    const label = `"${title}" (${filePath})`;
+    const errorsBefore = this.failures.length;
+
+    this.log(`Exporting ${type} ${filePath}`);
+
+    // images and attached files
+    let html = content.html;
+    try {
+      html = await rewriteBlobs(html, async (ref) => {
+        try {
+          const blob = await this.client.request(`1/${ref.path}`, { as: "binary" });
+          const ext = extensionForContentType(blob.contentType, ref.kind === "image" ? "png" : "bin");
+          const name = `${ref.kind === "image" ? "image" : "file"}_${ref.index}.${ext}`;
+          await this._write(joinPath(filePath + "_files", name), blob.data);
+          return `${base}_files/${name}`;
+        } catch (err) {
+          this._fail(`${ref.kind} ${ref.index} of ${label}`, err, link);
+          return null;
         }
       });
-  });
-};
+    } catch (err) {
+      if (err instanceof QuipApiError && err.status === 401) {
+        throw err;
+      }
+      this._fail(`images of ${label}`, err, link);
+    }
 
-function extractAndReplaceImgsInHTML(html, threadId, threadTitle, callback) {
-  var m;
-  var images = [];
+    const page =
+      `<!doctype html><html><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title></head>` +
+      `<body>${html}</body></html>`;
+    await this._write(`${filePath}.html`, page);
+    try {
+      await this._write(`${filePath}.md`, this.md.turndown(html));
+    } catch (err) {
+      this._fail(`Markdown of ${label}`, err, link);
+    }
 
-  // https://stackoverflow.com/questions/14939296/extract-image-src-from-a-string
-  const rex = /<img.*?src='([^">]*\/([^">]*?))'.*?>/gm;
+    const binary = BINARY_EXPORTS[type];
+    if (binary) {
+      try {
+        const res = await this.client.request(`1/threads/${id}/${binary.path}`, { as: "binary" });
+        await this._write(filePath + binary.ext, res.data);
+      } catch (err) {
+        this._fail(`${binary.label} of ${label}`, err, link);
+      }
+    }
 
-  while ((m = rex.exec(html))) {
-    let imageFolderName =
-      "_images_" + threadTitle.substr(0, 6) + "_" + threadId;
-    let imageFileName = threadTitle.substr(0, 6) + "_" + images.length + ".png";
+    if (this.includeComments) {
+      try {
+        const messages = await this._getAllMessages(id);
+        if (messages.some((m) => m.visible !== false)) {
+          await this._write(`${filePath}.comments.md`, messagesToMarkdown(title, messages));
+        }
+      } catch (err) {
+        this._fail(`comments of ${label}`, err, link);
+      }
+    }
 
-    path.push(imageFolderName);
-    path.push(imageFileName);
-    let imageFilePath = path.join("/");
-    path.pop();
-    path.pop();
-
-    let imageUrl = imageFolderName + "/" + imageFileName;
-
-    let blobPath = m[1];
-    blobPath = blobPath.substr(1, blobPath.length); // delete / at the beginning
-
-    images.push({
-      blobPath: blobPath,
-      imageUrl: imageUrl,
-      imageFilePath: imageFilePath,
-    });
-
-    html = html.replace(m[1], imageUrl);
+    const ok = this.failures.length === errorsBefore;
+    this.state.threads[id] = {
+      dir,
+      base,
+      updated_usec: thread.updated_usec || (meta && meta.updated_usec) || null,
+      done: ok,
+    };
+    if (ok) {
+      this.stats.exported++;
+    } else {
+      this.stats.failed++;
+    }
+    await this._saveState();
+    this.onProgress(this.stats);
   }
 
-  fetchImageAndWriteToFile(images, function () {
-    callback(html);
-  });
-}
-
-function fetchImageAndWriteToFile(images, callback) {
-  if (images.length > 0) {
-    let path = images[0].blobPath;
-    let imageFilePath = images[0].imageFilePath;
-
-    waiter.wait(() => {
-      let url = config.quipHost + path;
-      axios
-        .get(url, {
-          headers: {
-            Authorization: "Bearer " + globalStore.quipToken,
-          },
-          responseType: "arraybuffer",
-        })
-        .then((res) => {
-          zipService.file(imageFilePath, res.data, { binary: true });
-          globalStore.addToLog(`Image ${imageFilePath} written`);
-
-          images.shift();
-          fetchImageAndWriteToFile(images, callback);
-        })
-        .catch((err) => {
-          globalStore.addToLog(
-            `Error while fetching image file ${imageFilePath}`
-          );
-
-          images.shift();
-          fetchImageAndWriteToFile(images, callback);
-        });
-    });
-  } else {
-    callback();
+  async _writeReport() {
+    const lines = [
+      "# Quip export report",
+      "",
+      `Date: ${new Date().toLocaleString()}`,
+      "",
+      `- Documents exported: ${this.stats.exported}`,
+      `- Unchanged since the last export (skipped): ${this.stats.unchanged}`,
+      `- Documents with errors: ${this.stats.failed}`,
+      `- API calls: ${this.client.totalCalls}`,
+      "",
+    ];
+    if (this.failures.length === 0) {
+      lines.push("No errors.");
+    } else {
+      lines.push(
+        "## Errors",
+        "",
+        "These items could not be exported completely. Start the export again with the same folder to retry them.",
+        ""
+      );
+      for (const f of this.failures) {
+        lines.push(`- **${f.what}**: ${f.message}${f.link ? ` ([open in Quip](${f.link}))` : ""}`);
+      }
+    }
+    await this.writer.write(REPORT_PATH, lines.join("\n") + "\n");
   }
-}
-
-function fetchDocxAndWriteToFile(threadId, path) {
-  if (threadId) {
-    waiter.wait(() => {
-      let url = `${config.quipHost}threads/${threadId}/export/docx`;
-      axios
-        .get(url, {
-          headers: {
-            Authorization: "Bearer " + globalStore.quipToken,
-          },
-          responseType: "arraybuffer",
-        })
-        .then((res) => {
-          zipService.file(path + ".docx", res.data, { binary: true });
-          globalStore.addToLog(`Docx ${path} written`);
-        })
-        .catch((err) => {
-          globalStore.addToLog(`Error while fetching docx file ${path}`);
-        });
-    });
-  }
-}
-
-function createHTMLAndMdFile(path, title, body) {
-  let html =
-    "<!doctype html><html><head><title>" +
-    escapeHtml(title) +
-    '</title><meta charset="UTF-8"></head><body>';
-  html += body;
-  html += "</body></html>";
-  zipService.file(path + ".html", html);
-  zipService.file(path + ".md", mdService.turndown(html));
-  globalStore.addToLog(`Documents ${path}.md & .html written`);
 }
