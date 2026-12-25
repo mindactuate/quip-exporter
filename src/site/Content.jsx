@@ -6,7 +6,7 @@ import { REPO, PROXY_CODE, RETIREMENT_NOTICE, SITE, TOKEN_PAGE } from "./links";
 
 const COMPARISON = [
   {
-    name: "Quip Exporter",
+    name: "Quip Exporter (this tool)",
     all: "Yes, with subfolders",
     comments: "Yes",
     setup: "None, runs in the browser",
@@ -33,6 +33,13 @@ const COMPARISON = [
     setup: "Your documents go through their servers",
     price: "Often paid",
   },
+];
+
+const COLUMNS = [
+  ["all", "All folders at once"],
+  ["comments", "Comments"],
+  ["setup", "Setup"],
+  ["price", "Price"],
 ];
 
 const FAQ = [
@@ -103,30 +110,30 @@ export default function Content() {
     <>
       <section className="card" id="compare">
         <h2>Ways to export from Quip</h2>
-        <div className="table-scroll">
           <table>
             <thead>
               <tr>
                 <th scope="col">Tool</th>
-                <th scope="col">All folders at once</th>
-                <th scope="col">Comments</th>
-                <th scope="col">Setup</th>
-                <th scope="col">Price</th>
+                {COLUMNS.map(([key, label]) => (
+                  <th scope="col" key={key}>
+                    {label}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {COMPARISON.map((row, i) => (
                 <tr key={i}>
                   <th scope="row">{row.name}</th>
-                  <td>{row.all}</td>
-                  <td>{row.comments}</td>
-                  <td>{row.setup}</td>
-                  <td>{row.price}</td>
+                  {COLUMNS.map(([key, label]) => (
+                    <td key={key} data-label={label}>
+                      {row[key]}
+                    </td>
+                  ))}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
         <p className="hint">
           As of December 2026. You need chats or a whole company account? Then
           this tool is not the right one, a migration service fits better.
