@@ -23,7 +23,6 @@ let globalStore = store({
   running: false,
   finished: false,
   zipFileFinished: false,
-  numAPIcalls: 0,
   progress: null, // see Exporter.progress()
   waitingUntil: null, // waiting for Quip's rate limit until this time (ms)
   failures: [],

@@ -77,10 +77,6 @@ h3 + * {
   margin-top: 0;
 }
 
-s {
-  color: var(--muted);
-}
-
 /* ---------- layout ---------- */
 
 .page {
@@ -91,7 +87,7 @@ s {
 
 .topbar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 18px;
   margin-bottom: 24px;
 }
@@ -108,13 +104,23 @@ s {
 }
 
 .tagline {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+  max-width: 46rem;
+}
+
+.deadline {
+  margin: 10px 0 0;
+  max-width: 46rem;
+}
+
+.hint {
   color: var(--muted);
+  font-size: 0.95em;
 }
 
 #container {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
 }
@@ -166,16 +172,6 @@ s {
   object-fit: cover;
 }
 
-.donate-icon {
-  width: 64px;
-  border-radius: 10px;
-  transition: transform 0.15s;
-}
-
-.donate-icon:hover {
-  transform: scale(1.05);
-}
-
 @media (max-width: 914px) {
   .page {
     padding: 18px 14px 30px;
@@ -195,31 +191,13 @@ s {
     padding: 18px 18px;
     margin-bottom: 16px;
   }
-  .avatar,
-  .donate-icon {
+  .avatar {
     width: 52px;
-    height: auto;
+    height: 52px;
   }
 }
 
 /* ---------- text elements ---------- */
-
-.highlight {
-  background: var(--brand-soft);
-  color: var(--brand-dark);
-  font-weight: 600;
-  padding: 0 5px;
-  border-radius: 5px;
-}
-
-.callout {
-  background: #fff7e8;
-  border-left: 4px solid #f5a524;
-  border-radius: 8px;
-  padding: 12px 14px;
-  margin: 14px 0;
-  font-size: 0.95em;
-}
 
 .warning {
   color: var(--danger);
@@ -388,15 +366,6 @@ s {
   background: #faf6f3;
 }
 
-.btn-donate {
-  background: #ffc439;
-  color: var(--text);
-}
-
-.btn-donate:hover:not(:disabled) {
-  background: #f2b51f;
-}
-
 .status-running {
   color: var(--success);
   font-weight: 600;
@@ -508,4 +477,187 @@ s {
 
 #tokenform {
   margin-top: 16px;
+}
+
+
+/* ---------- donation ---------- */
+
+.donate-box {
+  background: #fff7e8;
+  border: 1px solid #f3dcae;
+  border-radius: 12px;
+  padding: 18px;
+  margin-top: 20px;
+}
+
+.donate-box h3 {
+  margin-top: 0;
+}
+
+.donate-box > :last-child {
+  margin-bottom: 0;
+}
+
+.donate-box > .btn {
+  margin-top: 16px;
+}
+
+.donate-row {
+  margin-bottom: 14px;
+}
+
+.donate-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.donate-amounts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.btn-amount {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  border-radius: 10px;
+  background: #ffc439;
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn-amount:hover {
+  background: #f2b51f;
+  color: var(--text);
+}
+
+.donate-other {
+  display: inline-block;
+  padding: 4px 0;
+}
+
+/* ---------- information below the form, guides ---------- */
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 14px 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+tbody tr:first-child {
+  background: var(--brand-soft);
+}
+
+th:first-child {
+  padding-left: 10px;
+}
+
+.guide-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.guide-card {
+  color: var(--text);
+  text-decoration: none;
+}
+
+.guide-card b {
+  display: block;
+  color: var(--brand-dark);
+  margin-bottom: 4px;
+}
+
+.guide-card:hover {
+  border-color: var(--brand);
+  color: var(--text);
+}
+
+#faq p {
+  max-width: 48rem;
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.guide-page {
+  max-width: 800px;
+}
+
+.guide-page h1 {
+  font-size: 2rem;
+  margin: 0 0 16px;
+}
+
+.guide-page li {
+  margin-bottom: 8px;
+}
+
+.guide-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  font-weight: 600;
+}
+
+.guide-brand img {
+  width: 36px;
+  height: 36px;
+}
+
+.guide-page .btn-link {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  text-decoration: none;
+}
+
+.btn-link:hover {
+  color: #fff;
+}
+
+.tree {
+  overflow-x: auto;
+  background: #f1ede9;
+  border-radius: 10px;
+  padding: 14px 16px;
+  font-size: 0.85em;
+  line-height: 1.6;
+}
+
+@media (max-width: 914px) {
+  .guide-cards {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .guide-page h1 {
+    font-size: 1.5rem;
+  }
+  .tree {
+    padding: 12px;
+    font-size: 0.78em;
+  }
 }
