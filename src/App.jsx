@@ -247,15 +247,22 @@ class App extends React.Component {
               </div>
             </section>
             <section className="card card-muted">
-              <h2>Impressum and privacy</h2>
+              <h2>Legal notice and privacy</h2>
               <p>
-                You can find the impressum and gdpr privacy in German under{" "}
                 <a
-                  href="https://mindactuate.github.io/impressum-datenschutz/"
+                  href="https://mindactuate.com/impressum"
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  mindactuate.github.io/impressum-datenschutz/
+                  Legal notice (Impressum)
+                </a>
+                <br />
+                <a
+                  href="https://mindactuate.com/datenschutz#quip-exporter"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Privacy policy
                 </a>
               </p>
             </section>
