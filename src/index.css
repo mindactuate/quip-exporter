@@ -542,13 +542,8 @@ h3 + * {
 
 /* ---------- information below the form, guides ---------- */
 
-.table-scroll {
-  overflow-x: auto;
-}
-
 table {
   width: 100%;
-  min-width: 640px;
   border-collapse: collapse;
 }
 
@@ -659,5 +654,42 @@ th:first-child {
   .tree {
     padding: 12px;
     font-size: 0.78em;
+  }
+}
+
+/* phone: one block per tool, every value with its column name */
+@media (max-width: 640px) {
+  thead {
+    display: none;
+  }
+  table,
+  tbody,
+  tr,
+  tbody th,
+  td {
+    display: block;
+  }
+  tr {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  tbody th,
+  tbody th:first-child,
+  td {
+    border: none;
+    padding: 0;
+  }
+  tbody th {
+    margin-bottom: 4px;
+  }
+  td {
+    display: grid;
+    grid-template-columns: 8.5rem 1fr;
+    gap: 10px;
+    font-size: 0.95em;
+  }
+  td::before {
+    content: attr(data-label);
+    color: var(--muted);
   }
 }
