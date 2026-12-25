@@ -10,6 +10,8 @@ export default defineConfig({
     // keep "build" so `npm run deploy` (gh-pages -d build) keeps working
     outDir: "build",
   },
+  // scripts/prerender.mjs runs the page in Node; file-saver is CommonJS
+  ssr: { noExternal: ["file-saver"] },
   test: {
     environment: "jsdom",
   },

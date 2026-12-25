@@ -10,6 +10,7 @@
 
 # deployment
 /build
+/.ssr
 
 # misc
 .DS_Store

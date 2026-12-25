@@ -43,3 +43,9 @@ export function formatDuration(ms) {
   }
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
+
+/** Hours to export `documents` one by one at a minute each, null if under two. */
+export function hoursByHand(documents) {
+  const hours = Math.round(documents / 60);
+  return hours >= 2 ? hours.toLocaleString() : null;
+}

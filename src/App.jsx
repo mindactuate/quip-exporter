@@ -3,12 +3,23 @@ import { view } from "@risingstack/react-easy-state";
 import globalStore from "./globalStore";
 import avatar from "./assets/pf_sq_low-res.jpg";
 import logo from "./assets/Logo_Quip-Exporter.png";
-import donateIcon from "./assets/icon_donate.png";
 import { saveAs } from "file-saver";
 
 import { startExporting } from "./exporter/controller";
 import { DirectoryWriter } from "./exporter/writers";
-import { formatDuration } from "./exporter/progress";
+import { formatDuration, hoursByHand } from "./exporter/progress";
+import Content from "./site/Content";
+import Donate from "./site/Donate";
+import Link from "./site/Link";
+import {
+  FEEDBACK,
+  LEGAL,
+  PRIVACY,
+  PROXY_CODE,
+  REPO,
+  RETIREMENT_NOTICE,
+  TOKEN_PAGE,
+} from "./site/links";
 
 // https://quip.com/api/personal-token
 
@@ -88,6 +99,70 @@ const ProgressBox = view(() => {
   );
 });
 
+/** The pause after the first documents: what was found and what it saves. */
+const DonationReason = view(() => {
+  const p = globalStore.progress;
+  if (!p) {
+    return null;
+  }
+  const byHand = hoursByHand(p.total);
+  return (
+    <>
+      <h3>
+        {p.total.toLocaleString()} {p.total === 1 ? "document" : "documents"}{" "}
+        found
+        {p.exported > 0 && `, the first ${p.exported.toLocaleString()} saved`}.
+      </h3>
+      {byHand && (
+        <p>
+          By hand, at one minute per document, that would be{" "}
+          <b>about {byHand} hours of work</b>.
+        </p>
+      )}
+      <p>
+        This tool is free and a lot of work. If it saves you time, please choose
+        a donation. PayPal opens in a new tab and your export continues right
+        away.
+      </p>
+    </>
+  );
+});
+
+/** After a successful export: ask for a donation once, or say thank you. */
+const Goodbye = view(({ onChoose }) => {
+  const p = globalStore.progress;
+  const saved = p ? p.exported + p.unchanged : 0;
+  if (!globalStore.finished || globalStore.error || saved === 0) {
+    return null;
+  }
+  const feedback = (
+    <p>
+      Would you tell me in one or two sentences{" "}
+      <Link href={FEEDBACK}>how it went</Link>? It helps me and others who still
+      have their export ahead of them.
+    </p>
+  );
+  return (
+    <div className="donate-box" id="donate-finished">
+      {globalStore.donated ? (
+        <>
+          <h3>Thank you!</h3>
+          {feedback}
+        </>
+      ) : (
+        <>
+          <h3>
+            {saved.toLocaleString()} {saved === 1 ? "document" : "documents"}{" "}
+            saved. Was that worth a coffee?
+          </h3>
+          <Donate onChoose={onChoose} />
+          {feedback}
+        </>
+      )}
+    </div>
+  );
+});
+
 class App extends React.Component {
   async startExporting() {
     if (globalStore.exportPausedByUser) {
@@ -123,12 +198,8 @@ class App extends React.Component {
     startExporting({ token, dirHandle });
   }
 
-  donateAndContinue() {
-    window.open(
-      "https://paypal.me/mindactuate",
-      "_blank",
-      "noopener,noreferrer",
-    );
+  /** PayPal opens through the link itself; a paused export goes on. */
+  donationChosen() {
     globalStore.donated = true;
     globalStore.exportPaused = false;
   }
@@ -149,193 +220,28 @@ class App extends React.Component {
         <header className="topbar">
           <img src={logo} alt="" className="topbar-logo" />
           <div>
-            <h1>The Quip Exporter</h1>
+            <h1>Quip Export: save all your documents</h1>
             <p className="tagline">
-              Export your whole Quip account: documents, spreadsheets, slides,
-              images and comments.
+              The free Quip Exporter saves your whole Quip account to your
+              computer: every folder, with images, attached files and comments,
+              as Markdown, HTML, Word, Excel and PDF. No sign-up and nothing to
+              install.
+            </p>
+            <p className="deadline">
+              <b>Quip is shutting down.</b> Free accounts lose access on March
+              31, 2027, and paid plans can no longer be renewed after March 1,
+              2027. <Link href={RETIREMENT_NOTICE}>Notice from Salesforce</Link>
             </p>
           </div>
         </header>
         <div id="container">
-          <div id="content-left">
-            <section className="card">
-              <h2>What it does</h2>
-              <div>
-                <p>
-                  Quip is a great tool to create well formatted documents on
-                  desktop as well as on mobile devices. Unfortunately it lacks
-                  two important features:
-                </p>
-                <ol>
-                  <li>To export all documents at once</li>
-                  <li>To export to html or md including image files</li>
-                </ol>
-                <p>This tool will perform a</p>
-                <ul>
-                  <li>
-                    <span className="highlight">full export</span> of your Quip
-                    account's{" "}
-                  </li>
-                  <li>
-                    <span className="highlight">
-                      private, shared &amp; group folders
-                    </span>
-                    .
-                  </li>
-                </ul>
-                <p>The files will be exported as</p>
-                <ul>
-                  <li>
-                    <span className="highlight">HTML &amp; md</span> files, plus{" "}
-                    <span className="highlight">docx</span> for documents,{" "}
-                    <span className="highlight">xlsx</span> for spreadsheets and{" "}
-                    <span className="highlight">pdf</span> for slides
-                  </li>
-                  <li>
-                    <span className="highlight">
-                      including all of your images
-                    </span>
-                    , attached files and comments.
-                  </li>
-                </ul>
-                <p>
-                  Please keep in mind that it will not loop through your recycle
-                  bin and starred folder.
-                </p>
-              </div>
-            </section>
-            <section className="card">
-              <h2>About me and ref to Github</h2>
-              <div className="media">
-                <div className="media-image">
-                  <img src={avatar} alt="Daniel Gruner" className="avatar" />
-                </div>
-                <div className="media-body">
-                  <p>
-                    My name is Daniel Gruner, I am a software engineer from
-                    Germany. Find me at Github under{" "}
-                    <a
-                      href="https://github.com/mindactuate"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      github.com/mindactuate
-                    </a>{" "}
-                    or at dev.to under{" "}
-                    <a
-                      href="https://dev.to/mindactuate"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      dev.to/mindactuate
-                    </a>
-                    .
-                  </p>
-                  <p>Or you can send me an email to dnlgrnr911[at]gmail.com.</p>
-                  <p>
-                    You can find the code repository of this app{" "}
-                    <a
-                      href="https://github.com/mindactuate/quip-exporter"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      here
-                    </a>
-                    .
-                  </p>
-                </div>
-              </div>
-            </section>
-            <section className="card card-muted">
-              <h2>Legal notice and privacy</h2>
-              <p>
-                <a
-                  href="https://mindactuate.com/impressum"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Legal notice (Impressum)
-                </a>
-                <br />
-                <a
-                  href="https://mindactuate.com/datenschutz#quip-exporter"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Privacy policy
-                </a>
-              </p>
-            </section>
-          </div>
-          <div id="content-right">
-            <section className="card card-donate">
-              <h2>Donating</h2>
-              <div className="media">
-                <div className="media-image">
-                  <a
-                    href="https://paypal.me/mindactuate"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    <img
-                      src={donateIcon}
-                      alt="donateIcon"
-                      className="donate-icon"
-                    />
-                  </a>
-                </div>
-                <div className="media-body">
-                  <p>
-                    This app is a lot of work. Please consider donating just a
-                    little. :) You can{" "}
-                    <a
-                      href="https://paypal.me/mindactuate"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      paypal me
-                    </a>
-                    . That´s an effort of 5 seconds.
-                  </p>
-                </div>
-              </div>
-            </section>
+          <div id="content-main">
             <section className="card card-main">
-              <h2>Access token</h2>
+              <h2>1. Paste your access token</h2>
               <p>
-                Please get your Quip access token from{" "}
-                <a
-                  href="https://quip.com/dev/token"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  quip.com/dev/token
-                </a>{" "}
-                and paste it into the form input.
+                Get it from <Link href={TOKEN_PAGE}>quip.com/dev/token</Link>{" "}
+                while you are logged in to Quip.
               </p>
-              <p>
-                <s>
-                  You can be sure that your token is used only locally in your
-                  web browser and is not transmitted anywhere else but{" "}
-                  <a
-                    href="https://quip.com/dev/automation/documentation"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    platform.quip.com
-                  </a>{" "}
-                  Therefore you can check the network traffic with help of the
-                  developer tools from your browser.
-                </s>
-              </p>
-              <div className="callout">
-                <b>Important note:</b> I am currently in contact with Quip to
-                get a CORS trust for my github page. Temporarily I have
-                implemented a Cloudflare cors-proxy as man-in-the-middle. You
-                can find the code for the cors-proxy in my repository.
-                Unfortunately I only have 100.000 free calls per day on
-                Cloudflare. I hope to find a solution with Quip soon.
-              </div>
               <div id="tokenform">
                 <label htmlFor="accesstoken">Quip access token</label>
                 <input
@@ -347,27 +253,14 @@ class App extends React.Component {
                   autoComplete="off"
                 />
               </div>
-              <h2>Start exporting</h2>
-              <p>
-                After hitting the button the exporter starts to export. Please
-                have an eye on the Logs. Depending on how many documents and how
-                many images you have, the export process can last multiple hours
-                or even days. The reason is that Quip limits the number of API
-                requests per minute and per hour for each API token. Please keep
-                this window open and your PC running.
+              <p className="hint">
+                Quip does not allow websites to call its API directly. Your
+                token and your documents therefore pass through a small relay
+                that I run. It stores and logs nothing, and{" "}
+                <Link href={PROXY_CODE}>its code is public</Link>. When you are
+                done, generate a new token: this makes the old one invalid.
               </p>
-              <p>
-                <b className="warning">
-                  Do not close or refresh this window / tab while exporting.
-                </b>{" "}
-                (When exporting into a folder, you can continue an interrupted
-                export later.)
-              </p>
-              <p>
-                If something cannot be exported, it is retried several times and
-                otherwise listed in <code>_export-report.md</code> and below.
-              </p>
-              <h3>Where should the files go?</h3>
+              <h2>2. Choose where the files go</h2>
               <div id="exportoptions">
                 <label
                   className={
@@ -446,6 +339,12 @@ class App extends React.Component {
                   </span>
                 </label>
               </div>
+              <h2>3. Start</h2>
+              <p>
+                Keep this tab open until the export is finished. Quip limits
+                the number of requests, so large accounts can take several
+                hours. You always see how much time is left.
+              </p>
               <div hidden={globalStore.running}>
                 <input
                   type="button"
@@ -501,30 +400,22 @@ class App extends React.Component {
                   onClick={() => this.startExporting()}
                 />
               </div>
-              <div hidden={!globalStore.exportPaused}>
-                <p>
-                  You exported <b>{globalStore.numAPIcalls}</b> documents and
-                  images now. A friendly reminder:{" "}
-                  <b>Please donate just a little.</b>{" "}
-                  {globalStore.target === "zip"
-                    ? "You can also download the current zip and have a look at the files."
-                    : "You can already have a look at the files in your folder."}
-                </p>
+              <div
+                hidden={!globalStore.exportPaused}
+                className="donate-box"
+                id="donate-pause"
+              >
+                <DonationReason />
+                <Donate onChoose={() => this.donationChosen()} />
                 {globalStore.target === "zip" && (
                   <input
                     type="button"
                     disabled={!globalStore.zipFileFinished}
-                    value={`${globalStore.zipFileFinished ? "Download zip" : "Wait for zip..."}`}
-                    className="btn btn-secondary"
+                    value={`${globalStore.zipFileFinished ? "Have a look at the first files (zip)" : "Wait for zip..."}`}
+                    className="btn btn-secondary btn-block"
                     onClick={() => this.downloadZip()}
                   />
                 )}
-                <input
-                  type="button"
-                  value="Donate and continue"
-                  className="btn btn-donate"
-                  onClick={() => this.donateAndContinue()}
-                />
               </div>
               <div hidden={!globalStore.finished}>
                 <p>
@@ -588,18 +479,80 @@ class App extends React.Component {
                     onClick={() => this.downloadZip()}
                   />
                 )}
+                <Goodbye onChoose={() => this.donationChosen()} />
+              </div>
+            </section>
+            <section className="card">
+              <h2>Log</h2>
+              <div id="logarea">
+                {globalStore.log.map((val, i) => (
+                  <pre key={globalStore.log.length - i}>{val}</pre>
+                ))}
               </div>
             </section>
           </div>
+          <aside id="content-side">
+            <section className="card">
+              <h2>What you get</h2>
+              <ul>
+                <li>
+                  All <b>private, shared and group folders</b>, with the same
+                  folder structure
+                </li>
+                <li>
+                  Every document as <b>Markdown and HTML</b>, plus{" "}
+                  <b>Word</b> for documents, <b>Excel</b> for spreadsheets and{" "}
+                  <b>PDF</b> for slides
+                </li>
+                <li>
+                  <b>Images, attached files and comments</b>
+                </li>
+                <li>
+                  A report of everything that could not be exported
+                </li>
+              </ul>
+              <p className="hint">
+                Not included: chats without a document, the recycle bin and the
+                starred folder.
+              </p>
+            </section>
+            <section className="card card-donate">
+              <h2>Donate</h2>
+              <p>
+                This tool is free. If it saves you or your company work, I am
+                happy about a donation.
+              </p>
+              <Donate onChoose={() => this.donationChosen()} />
+            </section>
+            <section className="card">
+              <h2>Who is behind this?</h2>
+              <div className="media">
+                <div className="media-image">
+                  <img src={avatar} alt="Daniel Gruner" className="avatar" />
+                </div>
+                <div className="media-body">
+                  <p>
+                    I am Daniel Gruner, a software engineer from Germany. I have
+                    been maintaining this tool since 2019.
+                  </p>
+                  <p>
+                    <Link href="https://mindactuate.com">mindactuate.com</Link>
+                    {" · "}
+                    <Link href={REPO}>Code on GitHub</Link>
+                    {" · "}
+                    <Link href={FEEDBACK}>Contact</Link>
+                  </p>
+                </div>
+              </div>
+            </section>
+          </aside>
         </div>
-        <section className="card">
-          <h2>Log</h2>
-          <div id="logarea">
-            {globalStore.log.map((val, i) => (
-              <pre key={globalStore.log.length - i}>{val}</pre>
-            ))}
-          </div>
-        </section>
+        <Content />
+        <footer className="footer">
+          <Link href={LEGAL}>Legal notice (Impressum)</Link>
+          <Link href={PRIVACY}>Privacy policy</Link>
+          <span>Not affiliated with Quip or Salesforce.</span>
+        </footer>
       </div>
     );
   }

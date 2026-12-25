@@ -124,7 +124,6 @@ export async function startExporting({ token, dirHandle }) {
   const checkpoint = async () => {
     if (!globalStore.donated && !globalStore.exportPaused && client.totalCalls > NUM_API_CALLS_TO_PAUSE) {
       // friendly reminder to donate; the user can look at the files so far
-      globalStore.numAPIcalls = client.totalCalls;
       globalStore.exportPaused = true;
       globalStore.running = false;
       updateTabTitle(globalStore.progress);

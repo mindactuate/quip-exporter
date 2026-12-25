@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { estimateDurationMs, formatDuration } from "./progress";
+import { estimateDurationMs, formatDuration, hoursByHand } from "./progress";
 import { RateLimiter } from "./rateLimiter";
 
 const MIN = 60 * 1000;
@@ -36,4 +36,9 @@ it("formats durations", () => {
   expect(formatDuration(12 * MIN)).toBe("12 min");
   expect(formatDuration(3 * HOUR + 20 * MIN)).toBe("3 h 20 min");
   expect(formatDuration(2 * HOUR)).toBe("2 h");
+});
+
+it("tells how long the export would take by hand", () => {
+  expect(hoursByHand(1243)).toBe("21");
+  expect(hoursByHand(60)).toBe(null);
 });
