@@ -43,7 +43,7 @@ Quip does not allow websites to call its API directly. The requests therefore go
 
 My name is Daniel, I am a software engineer from Germany. Find me at Github under [github.com/mindactuate](https://github.com/mindactuate) or at dev.to under [dev.to/mindactuate](https://dev.to/mindactuate).
 
-Or you can send me an email to dnlgrnr911 at gmail.com.
+Questions or feedback? Please use my [contact form](https://mindactuate.com/contact#form).
 
 ## Donating and a star
 
