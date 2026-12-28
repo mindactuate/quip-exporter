@@ -1,7 +1,7 @@
 import logo from "../assets/Logo_Quip-Exporter.png";
 import { guides } from "./guides";
 import Link from "./Link";
-import { FEEDBACK, LEGAL, PRIVACY, SITE } from "./links";
+import { AUTHOR, FEEDBACK, LEGAL, PRIVACY, SITE } from "./links";
 
 /** One static guide page, it works without JavaScript. */
 export default function GuidePage({ guide }) {
@@ -36,6 +36,9 @@ export default function GuidePage({ guide }) {
         </p>
       </section>
       <footer className="footer">
+        <span>
+          Made by <Link href={AUTHOR}>Daniel Gruner</Link>
+        </span>
         <Link href={LEGAL}>Legal notice (Impressum)</Link>
         <Link href={PRIVACY}>Privacy policy</Link>
         <span>Not affiliated with Quip or Salesforce.</span>

@@ -5,6 +5,7 @@ export const PROXY_CODE = `${REPO}/blob/master/cloudflare_cors-proxy-2.js`;
 export const TOKEN_PAGE = "https://quip.com/dev/token";
 export const RETIREMENT_NOTICE =
   "https://help.salesforce.com/s/articleView?id=005299603&type=1";
+export const AUTHOR = "https://danielgruner.com";
 export const FEEDBACK = "https://mindactuate.com/contact#form";
 export const LEGAL = "https://mindactuate.com/impressum";
 export const PRIVACY = "https://mindactuate.com/datenschutz#quip-exporter";
