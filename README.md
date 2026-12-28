@@ -41,7 +41,7 @@ Quip does not allow websites to call its API directly. The requests therefore go
 
 ## About me and ref to Github
 
-My name is Daniel, I am a software engineer from Germany. Find me at Github under [github.com/mindactuate](https://github.com/mindactuate) or at dev.to under [dev.to/mindactuate](https://dev.to/mindactuate).
+My name is [Daniel Gruner](https://danielgruner.com), I am a software engineer from Germany. Find me at Github under [github.com/mindactuate](https://github.com/mindactuate) or at dev.to under [dev.to/mindactuate](https://dev.to/mindactuate).
 
 Questions or feedback? Please use my [contact form](https://mindactuate.com/contact#form).
 

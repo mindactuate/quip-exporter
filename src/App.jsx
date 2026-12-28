@@ -12,6 +12,7 @@ import Content from "./site/Content";
 import Donate from "./site/Donate";
 import Link from "./site/Link";
 import {
+  AUTHOR,
   FEEDBACK,
   LEGAL,
   PRIVACY,
@@ -532,8 +533,9 @@ class App extends React.Component {
                 </div>
                 <div className="media-body">
                   <p>
-                    I am Daniel Gruner, a software engineer from Germany. I have
-                    been maintaining this tool since 2019.
+                    I am <Link href={AUTHOR}>Daniel Gruner</Link>, a software
+                    engineer from Germany. I have been maintaining this tool
+                    since 2019.
                   </p>
                   <p>
                     <Link href="https://mindactuate.com">mindactuate.com</Link>
